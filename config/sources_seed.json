@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "default_dose": 10,
+  "categories": [
+    "AI & Dev",
+    "Tech & Android",
+    "Making & 3D",
+    "Scienza & Sistemi",
+    "Filosofia & Psicologia",
+    "Jolly Serendipità"
+  ],
+  "sources": [
+    {
+      "id": "deepmind-blog",
+      "name": "Google DeepMind Blog",
+      "category": "AI & Dev",
+      "type": "rss",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Ricerca AI frontiera e applicazioni scientifiche Google DeepMind"
+    },
+    {
+      "id": "google-ai-keyword",
+      "name": "Google AI — The Keyword",
+      "category": "AI & Dev",
+      "type": "rss",
+      "url": "https://blog.google/technology/ai/rss/",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Novità ecosistema Gemini e strumenti AI Google"
+    },
+    {
+      "id": "google-dev-blog",
+      "name": "Google Developers Blog",
+      "category": "AI & Dev",
+      "type": "rss",
+      "url": "https://developers.googleblog.com/feeds/posts/default/?alt=rss",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Strumenti dev, SDK, agenti e Antigravity/Android/Cloud"
+    },
+    {
+      "id": "simon-willison",
+      "name": "Simon Willison's Weblog",
+      "category": "AI & Dev",
+      "type": "rss",
+      "url": "https://simonwillison.net/atom/everything/",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Note tecniche dense su LLM, tool locali e sviluppo pragmatico"
+    },
+    {
+      "id": "mit-tech-review",
+      "name": "MIT Technology Review",
+      "category": "AI & Dev",
+      "type": "rss",
+      "url": "https://www.technologyreview.com/feed/",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Analisi critiche su AI, biotech e impatto tecnologico"
+    },
+    {
+      "id": "fireship-yt",
+      "name": "Fireship (Long-form)",
+      "category": "AI & Dev",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCsBjURrPoezykLs9EqgamOA",
+      "active": true,
+      "weight": 1.0,
+      "notes": "Solo video lunghi, filtrati da Shorts"
+    },
+    {
+      "id": "android-authority",
+      "name": "Android Authority",
+      "category": "Tech & Android",
+      "type": "rss",
+      "url": "https://www.androidauthority.com/feed/",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Approfondimenti Android, Galaxy, funzionalità e software"
+    },
+    {
+      "id": "android-dev-blog",
+      "name": "Android Developers Blog",
+      "category": "Tech & Android",
+      "type": "rss",
+      "url": "https://android-developers.googleblog.com/feeds/posts/default",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Architettura Android, on-device AI e tablet/foldable UX"
+    },
+    {
+      "id": "hdblog-it",
+      "name": "HDblog.it",
+      "category": "Tech & Android",
+      "type": "rss",
+      "url": "https://www.hdblog.it/feed/",
+      "active": true,
+      "weight": 0.9,
+      "notes": "Tech italiano (Samsung/Android), selezionare solo novità sostanziali"
+    },
+    {
+      "id": "sam-beckman-yt",
+      "name": "Sam Beckman (Long-form)",
+      "category": "Tech & Android",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC_1awbvccFZOnVRjAIkCG7Q",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Produttività Android, setup puliti e design mobile"
+    },
+    {
+      "id": "ars-technica",
+      "name": "Ars Technica",
+      "category": "Tech & Android",
+      "type": "rss",
+      "url": "https://feeds.arstechnica.com/arstechnica/index",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Approfondimenti tecnici su hardware, OS e architetture"
+    },
+    {
+      "id": "bambu-lab-blog",
+      "name": "Bambu Lab Blog",
+      "category": "Making & 3D",
+      "type": "rss",
+      "url": "https://blog.bambulab.com/rss/",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Stampa 3D, firmware, materiali e ingegneria Bambu"
+    },
+    {
+      "id": "hackaday",
+      "name": "Hackaday",
+      "category": "Making & 3D",
+      "type": "rss",
+      "url": "https://hackaday.com/blog/feed/",
+      "active": true,
+      "weight": 1.3,
+      "notes": "ESP32, elettronica DIY, making ingegnoso e meccanica"
+    },
+    {
+      "id": "adafruit-blog",
+      "name": "Adafruit Blog",
+      "category": "Making & 3D",
+      "type": "rss",
+      "url": "https://blog.adafruit.com/feed/",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Microcontrollori ESP32, sensori, e-paper e prototipazione"
+    },
+    {
+      "id": "all3dp",
+      "name": "All3DP",
+      "category": "Making & 3D",
+      "type": "rss",
+      "url": "https://all3dp.com/feed/",
+      "active": true,
+      "weight": 1.1,
+      "notes": "CAD, Blender, filamenti tecnici e tecniche di stampa 3D"
+    },
+    {
+      "id": "how-to-mechatronics",
+      "name": "How To Mechatronics",
+      "category": "Making & 3D",
+      "type": "rss",
+      "url": "https://howtomechatronics.com/feed/",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Meccatronica, robotica DIY, stepper e progetti completi"
+    },
+    {
+      "id": "tested-yt",
+      "name": "Adam Savage's Tested (Long-form)",
+      "category": "Making & 3D",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCiDJtJKMICpb9B1qf7qjEOA",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Artigianato, design industriale, strumenti e costruzione fisica"
+    },
+    {
+      "id": "quanta-magazine",
+      "name": "Quanta Magazine",
+      "category": "Scienza & Sistemi",
+      "type": "rss",
+      "url": "https://api.quantamagazine.org/feed/",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Fisica, matematica, biologia e informatica teorica spiegata bene"
+    },
+    {
+      "id": "ars-science",
+      "name": "Ars Technica Science",
+      "category": "Scienza & Sistemi",
+      "type": "rss",
+      "url": "https://feeds.arstechnica.com/arstechnica/science",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Energia, spazio, materiali e ricerca scientifica"
+    },
+    {
+      "id": "undecided-yt",
+      "name": "Undecided with Matt Ferrell",
+      "category": "Scienza & Sistemi",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCjtUS7-SZTi6pXjUbzGHQCg",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Transizione energetica, batterie, pompe di calore e reti"
+    },
+    {
+      "id": "veritasium-yt",
+      "name": "Veritasium (Long-form)",
+      "category": "Scienza & Sistemi",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCHnyfMqiRRG1u-2MsSQLbXA",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Controintuizioni scientifiche, fisica e storia delle scoperte"
+    },
+    {
+      "id": "kurzgesagt-yt",
+      "name": "Kurzgesagt — In a Nutshell",
+      "category": "Scienza & Sistemi",
+      "type": "youtube_rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCsXVk37bltHxD1rDPwtNM8Q",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Sistemi complessi, biologia, scala cosmica e pensiero lungo"
+    },
+    {
+      "id": "aeon-ideas",
+      "name": "Aeon Essays & Ideas",
+      "category": "Filosofia & Psicologia",
+      "type": "rss",
+      "url": "https://aeon.co/feed.rss",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Saggi profondi su filosofia, mente, storia delle idee e società"
+    },
+    {
+      "id": "psyche-co",
+      "name": "Psyche",
+      "category": "Filosofia & Psicologia",
+      "type": "rss",
+      "url": "https://psyche.co/feed.rss",
+      "active": true,
+      "weight": 1.3,
+      "notes": "Psicologia applicata, filosofia pratica e conoscenza di sé"
+    },
+    {
+      "id": "big-think",
+      "name": "Big Think",
+      "category": "Filosofia & Psicologia",
+      "type": "rss",
+      "url": "https://bigthink.com/feed/",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Modelli mentali, neuroscienze e pensiero critico"
+    },
+    {
+      "id": "the-marginalian",
+      "name": "The Marginalian",
+      "category": "Filosofia & Psicologia",
+      "type": "rss",
+      "url": "https://www.themarginalian.org/feed/",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Sintesi interdisciplinari tra arte, filosofia e scienza"
+    },
+    {
+      "id": "wiki-featured",
+      "name": "Wikipedia Featured & Curated",
+      "category": "Jolly Serendipità",
+      "type": "wikipedia_featured",
+      "url": "https://en.wikipedia.org/api/rest_v1/feed/featured",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Voce del giorno e articoli in vetrina per serendipità strutturata"
+    },
+    {
+      "id": "works-in-progress",
+      "name": "Works in Progress",
+      "category": "Jolly Serendipità",
+      "type": "rss",
+      "url": "https://worksinprogress.co/feed/",
+      "active": true,
+      "weight": 1.2,
+      "notes": "Saggi lunghi su progresso scientifico, urbanistica e invenzioni"
+    },
+    {
+      "id": "noema-mag",
+      "name": "Noema Magazine",
+      "category": "Jolly Serendipità",
+      "type": "rss",
+      "url": "https://www.noemamag.com/feed/",
+      "active": true,
+      "weight": 1.1,
+      "notes": "Prospettive trasversali su tecnologia, natura, cultura e sistemi"
+    }
+  ]
+}

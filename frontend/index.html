@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F7F4EE" id="meta-theme-color" />
+  <meta name="description" content="Potentia — Dose quotidiana finita di 10 micro-spunti ad alta densità. Zero doomscroll." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Potentia — Dose Quotidiana</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">✦</span>
+        <div class="brand-text">
+          <h1>Potentia</h1>
+          <span class="brand-date" id="header-date">Caricamento…</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="Cambia tema chiaro/scuro" title="Cambia tema">
+          <span id="theme-icon" aria-hidden="true">☾</span>
+        </button>
+        <button id="btn-settings" class="icon-btn" type="button" aria-label="Impostazioni" title="Impostazioni">
+          <span aria-hidden="true">⚙</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main View -->
+    <main class="main-content">
+      <!-- TAB 1: OGGI -->
+      <section id="view-today" class="view active" aria-label="Dose di oggi">
+        <!-- Progress Strip -->
+        <div id="dose-progress-bar" class="dose-meta-bar hidden">
+          <div class="dose-meta-top">
+            <span class="dose-counter" id="dose-counter">1 / 10</span>
+            <div class="dose-badges">
+              <span class="badge-wildcard hidden" id="card-wildcard">✦ Serendipità</span>
+              <span class="badge-category" id="card-category">Categoria</span>
+              <span class="badge-time" id="card-time">~30s</span>
+            </div>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="10" aria-valuenow="1">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Loading / Error State -->
+        <div id="today-status" class="status-panel">
+          <p class="status-title">Preparazione della dose di oggi…</p>
+          <p class="status-sub">Zero feed infiniti. Solo 10 spunti scelti.</p>
+        </div>
+
+        <!-- Single Card Container -->
+        <article id="card-stage" class="spunto-card hidden" aria-live="polite">
+          <div class="card-media" id="card-media"></div>
+
+          <div class="card-body">
+            <h2 class="card-title" id="card-title"></h2>
+            <div class="card-core" id="card-core"></div>
+
+            <div class="potentia-box">
+              <div class="potentia-label">Potenza / Possibilità</div>
+              <p class="potentia-text" id="card-potentia"></p>
+            </div>
+
+            <a id="card-source-link" class="source-link" href="#" target="_blank" rel="noopener noreferrer">
+              <span id="card-source-text">Approfondisci alla fonte</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          <!-- 3 Feedback Actions -->
+          <div class="card-actions" role="group" aria-label="Azioni sullo spunto">
+            <button id="btn-save" class="action-btn action-save" type="button">
+              <span class="action-emoji" aria-hidden="true">⭐</span>
+              <span class="action-label">Salva</span>
+            </button>
+            <button id="btn-up" class="action-btn action-up" type="button">
+              <span class="action-emoji" aria-hidden="true">👍</span>
+              <span class="action-label">Più così</span>
+            </button>
+            <button id="btn-down" class="action-btn action-down" type="button">
+              <span class="action-emoji" aria-hidden="true">👎</span>
+              <span class="action-label">Fuori tema</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Prev / Next Thumb Controls -->
+        <div id="card-nav" class="card-nav hidden">
+          <button id="btn-prev" class="nav-btn nav-prev" type="button">← Indietro</button>
+          <button id="btn-next" class="nav-btn nav-next" type="button">Avanti →</button>
+        </div>
+
+        <!-- Dose Completion Screen -->
+        <section id="completion-screen" class="completion-card hidden" aria-live="polite">
+          <div class="completion-mark" aria-hidden="true">✦</div>
+          <h2 class="completion-title">Dose di oggi completata.</h2>
+          <p class="completion-sub" id="completion-sub">
+            Hai esplorato 10 spunti — torna domani.
+          </p>
+
+          <div id="today-saved-summary" class="today-saved-summary hidden">
+            <h3>Salvati oggi</h3>
+            <ul id="today-saved-list" class="today-saved-list"></ul>
+          </div>
+
+          <div class="completion-actions">
+            <button id="btn-review-dose" class="secondary-btn" type="button">
+              Rivedi la dose di oggi
+            </button>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 2: SALVATI -->
+      <section id="view-saved" class="view hidden" aria-label="Spunti salvati">
+        <div class="saved-toolbar">
+          <div class="search-wrap">
+            <input
+              id="saved-search"
+              type="search"
+              placeholder="Cerca per parola, tema o fonte…"
+              aria-label="Cerca tra gli spunti salvati"
+            />
+          </div>
+          <button id="btn-sync-saved" class="sync-btn" type="button">
+            ↻ Sincronizza
+          </button>
+        </div>
+
+        <div id="saved-categories" class="filter-chips" role="tablist" aria-label="Filtra per categoria"></div>
+
+        <div id="saved-meta-line" class="saved-meta-line"></div>
+
+        <div id="saved-empty" class="status-panel hidden">
+          <p class="status-title">Nessuno spunto salvato corrispondente.</p>
+          <p class="status-sub">Premi ⭐ Salva su una carta per conservarla qui e nel tuo Quaderno su Drive.</p>
+        </div>
+
+        <div id="saved-grid" class="saved-grid"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navigazione principale">
+      <button id="nav-tab-today" class="bottom-tab active" type="button">
+        <span class="tab-icon" aria-hidden="true">◈</span>
+        <span class="tab-label">Oggi</span>
+      </button>
+      <button id="nav-tab-saved" class="bottom-tab" type="button">
+        <span class="tab-icon" aria-hidden="true">★</span>
+        <span class="tab-label">Salvati <span id="saved-count-badge" class="tab-badge">0</span></span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Saved Card Detail Modal -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="modal-sheet modal-sheet-wide">
+      <div class="modal-header">
+        <span class="badge-category" id="detail-category"></span>
+        <button id="btn-close-detail" class="icon-btn" type="button" aria-label="Chiudi dettaglio">✕</button>
+      </div>
+      <div class="modal-body" id="detail-body">
+        <div id="detail-media" class="detail-media"></div>
+        <h2 id="detail-title" class="card-title"></h2>
+        <p id="detail-meta" class="detail-meta"></p>
+        <div id="detail-core" class="card-core"></div>
+        <div class="potentia-box">
+          <div class="potentia-label">Potenza / Possibilità</div>
+          <p id="detail-potentia" class="potentia-text"></p>
+        </div>
+        <div class="detail-footer">
+          <a id="detail-source-link" class="source-link" href="#" target="_blank" rel="noopener noreferrer">
+            <span id="detail-source-text">Approfondisci alla fonte</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+          <button id="btn-remove-local-saved" class="danger-link" type="button">
+            Rimuovi da questo dispositivo
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="settings-title" class="modal-title">Impostazioni Potentia</h2>
+        <button id="btn-close-settings" class="icon-btn" type="button" aria-label="Chiudi impostazioni">✕</button>
+      </div>
+      <form id="settings-form" class="modal-body settings-form">
+        <div class="field-group">
+          <label class="field-label">Dose giornaliera</label>
+          <p class="field-hint">Scegli quanti spunti mostrare ogni giorno (default 10, riducibile a 5 o 7).</p>
+          <div class="dose-selector" role="radiogroup" aria-label="Dose giornaliera">
+            <button type="button" class="dose-pill" data-dose="5">5 carte</button>
+            <button type="button" class="dose-pill" data-dose="7">7 carte</button>
+            <button type="button" class="dose-pill active" data-dose="10">10 carte</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="input-script-url">URL Web App Google Apps Script</label>
+          <input
+            id="input-script-url"
+            type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="input-pin">PIN personale</label>
+          <input
+            id="input-pin"
+            type="password"
+            placeholder="Il tuo PIN scelto in Code.gs"
+            autocomplete="off"
+          />
+        </div>
+
+        <div id="settings-status" class="settings-status hidden"></div>
+
+        <div class="settings-actions">
+          <button id="btn-test-sync" class="secondary-btn" type="button">
+            Salva e sincronizza Drive
+          </button>
+          <button class="primary-btn" type="submit">
+            Salva impostazioni
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
