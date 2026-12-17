@@ -384,6 +384,12 @@ def enrich_candidate_from_page(item: CandidateItem) -> CandidateItem:
                 if sum(len(x) for x in paragraphs) >= 1900:
                     break
             extra = " ".join(paragraphs)
+            if not extra:
+                for attr, key in (("property", "og:description"), ("name", "description")):
+                    mtag = soup.find("meta", attrs={attr: key})
+                    if mtag and mtag.get("content"):
+                        extra = mtag["content"].strip()
+                        break
             if len(extra) > len(item.summary):
                 item.summary = extra[:2000]
     except Exception:
@@ -1165,7 +1171,7 @@ def build_final_cards(
     if len(accepted) < TARGET_CARDS:
         sorted_pool = sorted(
             [(i, c) for i, c in enumerate(candidates) if i not in used_indices],
-            key=lambda x: x[1].score,
+            key=lambda x: (len(x[1].summary) >= 80, x[1].score),
             reverse=True,
         )
         while len(accepted) < TARGET_CARDS:
@@ -1177,7 +1183,6 @@ def build_final_cards(
                     needed_origin = "editorial"
 
             chosen_pair: Optional[tuple[int, CandidateItem]] = None
-            # Prova prima con tutti i vincoli (origin + source + category)
             for i, c in sorted_pool:
                 if i in used_indices or is_blocked_short_url(c.url, c.title, c.summary):
                     continue
@@ -1190,7 +1195,6 @@ def build_final_cards(
                 chosen_pair = (i, c)
                 break
 
-            # Fallback rilassato (mantieni comunque max 1 per source_id e max 2 per category)
             if chosen_pair is None:
                 for i, c in sorted_pool:
                     if i in used_indices or is_blocked_short_url(c.url, c.title, c.summary):
@@ -1202,7 +1206,6 @@ def build_final_cards(
                     chosen_pair = (i, c)
                     break
 
-            # Ultimo fallback se pool davvero minuscolo
             if chosen_pair is None:
                 for i, c in sorted_pool:
                     if i not in used_indices and not is_blocked_short_url(c.url, c.title, c.summary):
@@ -1219,9 +1222,59 @@ def build_final_cards(
             origin_counts[src.origin] += 1
             accepted.append((c_idx, None, src.category))
 
+    # Se ci sono slot riparati in Python (item is None) e abbiamo GEMINI_API_KEY,
+    # distilla quei singoli candidati in italiano così nessuna carta resta grezza.
+    repaired_slots = [c_idx for c_idx, item, _ in accepted[:TARGET_CARDS] if item is None]
+    repaired_map: dict[int, dict[str, Any]] = {}
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if repaired_slots and api_key:
+        try:
+            client = genai.Client(api_key=api_key, http_options={"timeout": 45_000})
+            rep_payload = [
+                {
+                    "candidate_index": idx_c,
+                    "category_hint": candidates[idx_c].category,
+                    "source_title": candidates[idx_c].source_name,
+                    "source_url": candidates[idx_c].url,
+                    "has_image": bool(candidates[idx_c].image_url),
+                    "title": candidates[idx_c].title,
+                    "summary": candidates[idx_c].summary[:1200],
+                }
+                for idx_c in repaired_slots
+            ]
+            rep_schema = {
+                "type": "object",
+                "properties": {
+                    "cards": DAILY_DOSE_SCHEMA["properties"]["cards"],
+                },
+                "required": ["cards"],
+            }
+            rep_interaction = client.interactions.create(
+                model=PRIMARY_MODEL,
+                system_instruction=CURATOR_SYSTEM_PROMPT,
+                input=(
+                    "Distilla in italiano esattamente tutti questi candidati di completamento "
+                    "(mantieni gli stessi candidate_index, scrivi titolo, core_idea in 90-140 parole divise in 2-3 paragrafi e potentia_angle):\n"
+                    + json.dumps(rep_payload, ensure_ascii=False, indent=2)
+                ),
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": rep_schema,
+                },
+            )
+            rep_parsed = json.loads(rep_interaction.output_text or "{}")
+            for rc in rep_parsed.get("cards") or []:
+                repaired_map[int(rc["candidate_index"])] = rc
+            logger.info("Distillate in italiano %d carte riparate.", len(repaired_map))
+        except Exception as exc:
+            logger.warning("Distillazione carte riparate non riuscita: %s", exc)
+
     final_cards: list[dict[str, Any]] = []
     for idx, (c_idx, item, cat) in enumerate(accepted[:TARGET_CARDS]):
         src = candidates[c_idx]
+        if item is None:
+            item = repaired_map.get(c_idx)
         if item is not None:
             title = str(item.get("title") or src.title).strip()
             core_idea = str(item.get("core_idea") or src.summary).strip()
