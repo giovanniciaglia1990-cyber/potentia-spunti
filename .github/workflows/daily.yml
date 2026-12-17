@@ -8,8 +8,7 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
+  actions: write
 
 concurrency:
   group: "pages"
@@ -53,35 +52,7 @@ jobs:
             echo "Nessuna modifica ai dati."
           fi
 
-  deploy:
-    needs: generate
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Checkout latest main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Assemble static PWA + data into _site
-        run: |
-          mkdir -p _site/data
-          cp -r frontend/* _site/
-          cp data/daily.json _site/data/daily.json
-          cp data/archive.json _site/data/archive.json
-          touch _site/.nojekyll
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: '_site'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Trigger GitHub Pages deploy on latest main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
