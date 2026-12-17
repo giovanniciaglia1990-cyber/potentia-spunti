@@ -63,6 +63,8 @@ jobs:
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Assemble static PWA + data into _site
         run: |
