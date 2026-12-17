@@ -2,10 +2,11 @@
 """
 Potentia — Motore Notturno di Distillazione Quotidiana.
 
-Raccoglie articoli da feed RSS multi-categoria, canali YouTube long-form (con filtro
-anti-Shorts rigido) e fonti Jolly Serendipità; estrae testo pulito e immagini reali;
-seleziona esattamente 10 micro-spunti tramite Gemini API (Free Tier) secondo la
-filosofia "potenza e potenzialità" e scrive data/daily.json + data/archive.json.
+Raccoglie articoli da feed RSS multi-categoria, Hacker News (Show HN / Front Page),
+creator YouTube long-form (con filtro anti-Shorts rigido) e Wikipedia Featured;
+impone un bilanciamento 50/50 tra fonti bottom-up ed editoriali con tetti rigidi
+anti-concentrazione (max 1 carta per fonte, max 2 per categoria); distilla 10 carte
+in italiano tramite Gemini API Free Tier e scrive data/daily.json + data/archive.json.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import os
 import random
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -56,6 +57,11 @@ PRIMARY_MODEL = os.environ.get("POTENTIA_GEMINI_MODEL", "gemini-4-hydrogen")
 FALLBACK_MODEL = os.environ.get("POTENTIA_GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 
 TARGET_CARDS = 10
+TARGET_BOTTOM_UP = 5
+TARGET_EDITORIAL = 5
+MAX_PER_SOURCE_IN_POOL = 2
+MAX_PER_SOURCE_FINAL = 1
+MAX_PER_CATEGORY_FINAL = 2
 MAX_CANDIDATES_FOR_LLM = 36
 
 ALLOWED_CATEGORIES = [
@@ -104,7 +110,7 @@ DAILY_DOSE_SCHEMA: dict[str, Any] = {
     "properties": {
         "cards": {
             "type": "array",
-            "description": f"Esattamente {TARGET_CARDS} carte selezionate (8 in target + 2 Jolly).",
+            "description": f"Esattamente {TARGET_CARDS} carte selezionate (5 bottom_up + 5 editorial, 8 target + 2 Jolly).",
             "items": {
                 "type": "object",
                 "properties": {
@@ -170,6 +176,7 @@ class CandidateItem:
     source_name: str
     category: str
     source_type: str
+    origin: str  # "bottom_up" | "editorial"
     weight: float
     title: str
     url: str
@@ -182,6 +189,13 @@ class CandidateItem:
 # ---------------------------------------------------------------------------
 # Utility & HTTP Sicuro con Limite Byte
 # ---------------------------------------------------------------------------
+
+
+def normalize_origin(val: Optional[str]) -> str:
+    raw = str(val or "").strip().lower()
+    if raw in ("bottom_up", "bottom-up", "indie", "community"):
+        return "bottom_up"
+    return "editorial"
 
 
 def read_limited(resp: requests.Response, max_bytes: int) -> bytes:
@@ -197,7 +211,7 @@ def read_limited(resp: requests.Response, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def clean_html_text(raw: str, max_len: int = 1100) -> str:
+def clean_html_text(raw: str, max_len: int = 1600) -> str:
     if not raw:
         return ""
     soup = BeautifulSoup(raw, "html.parser")
@@ -311,7 +325,7 @@ def extract_image_from_feed_entry(entry: Any) -> Optional[str]:
 
 
 def enrich_candidate_from_page(item: CandidateItem) -> CandidateItem:
-    if item.source_type != "rss":
+    if item.source_type not in ("rss", "hn_api"):
         return item
     if item.image_url and len(item.summary) >= 600:
         return item
@@ -378,7 +392,11 @@ def load_seed_config() -> dict[str, Any]:
 def load_sources_and_feedback(
     seed_cfg: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], dict[str, float], str]:
-    sources = list(seed_cfg.get("sources", []))
+    seed_sources = list(seed_cfg.get("sources", []))
+    seed_origin_by_id = {
+        s["id"]: normalize_origin(s.get("origin")) for s in seed_sources if s.get("id")
+    }
+    sources = seed_sources
     category_boosts: dict[str, float] = defaultdict(lambda: 1.0)
     feedback_summary_lines: list[str] = []
 
@@ -398,6 +416,11 @@ def load_sources_and_feedback(
                 if payload.get("ok"):
                     remote_sources = payload.get("sources") or []
                     if remote_sources:
+                        for rs in remote_sources:
+                            if not rs.get("origin"):
+                                rs["origin"] = seed_origin_by_id.get(rs.get("id", ""), "editorial")
+                            else:
+                                rs["origin"] = normalize_origin(rs.get("origin"))
                         sources = remote_sources
                         logger.info("Caricate %d fonti da Apps Script.", len(sources))
                     fb_rows = payload.get("recent_feedback") or []
@@ -451,16 +474,21 @@ def load_sources_and_feedback(
                     url = (row.get("url") or "").strip()
                     if not url:
                         continue
+                    sid = (row.get("id") or f"sheet-{idx}").strip()
                     active_val = str(row.get("active") or "TRUE").strip().lower()
+                    raw_origin = (row.get("origin") or "").strip()
                     parsed.append(
                         {
-                            "id": (row.get("id") or f"sheet-{idx}").strip(),
+                            "id": sid,
                             "name": (row.get("name") or "Fonte").strip(),
                             "category": (row.get("category") or "Jolly Serendipità").strip(),
                             "type": (row.get("type") or "rss").strip(),
                             "url": url,
                             "active": active_val in ("true", "1", "yes", "si", "sì"),
                             "weight": float(row.get("weight") or 1.0),
+                            "origin": normalize_origin(
+                                raw_origin or seed_origin_by_id.get(sid, "editorial")
+                            ),
                             "notes": (row.get("notes") or "").strip(),
                         }
                     )
@@ -503,11 +531,64 @@ def load_recent_archive_urls(days: int = 30) -> tuple[set[str], set[str], list[d
 
 
 # ---------------------------------------------------------------------------
-# Raccolta Candidati Parallela
+# Raccolta Candidati Parallela (RSS, YouTube Long-Form, Wikipedia, HN API)
 # ---------------------------------------------------------------------------
 
 
-def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[CandidateItem]:
+def collect_hn_api(source: dict[str, Any], max_items: int = 4) -> list[CandidateItem]:
+    resp = requests.get(
+        source["url"],
+        timeout=FEED_TIMEOUT,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    hits = data.get("hits") or []
+    items: list[CandidateItem] = []
+
+    for hit in hits:
+        if len(items) >= max_items:
+            break
+        ext_url = (hit.get("url") or "").strip()
+        title = clean_html_text(hit.get("title") or "", max_len=180)
+        if not ext_url or not title:
+            continue
+        if not (ext_url.startswith("https://") or ext_url.startswith("http://")):
+            continue
+        if "news.ycombinator.com" in ext_url.lower() or ext_url.lower().endswith(".pdf"):
+            continue
+        if is_blocked_short_url(ext_url, title):
+            continue
+
+        points = int(hit.get("points") or 0)
+        comments = int(hit.get("num_comments") or 0)
+        story_text = clean_html_text(hit.get("story_text") or "", max_len=1200)
+        summary = (
+            story_text
+            if story_text
+            else f"Progetto/articolo discusso su Hacker News ({points} punti, {comments} commenti): {title}"
+        )
+        created_at = (hit.get("created_at") or "")[:10] or datetime.now(ROME_TZ).strftime("%Y-%m-%d")
+
+        items.append(
+            CandidateItem(
+                source_id=source["id"],
+                source_name=source["name"],
+                category=source["category"],
+                source_type="hn_api",
+                origin=normalize_origin(source.get("origin", "bottom_up")),
+                weight=float(source.get("weight", 1.2)),
+                title=title,
+                url=ext_url,
+                published=created_at,
+                summary=summary,
+                image_url=None,
+            )
+        )
+    return items
+
+
+def collect_rss_source(source: dict[str, Any], max_items: int = 3) -> list[CandidateItem]:
     url = source["url"]
     resp = requests.get(
         url,
@@ -521,6 +602,7 @@ def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[Candi
     items: list[CandidateItem] = []
 
     is_youtube = source.get("type") == "youtube_rss" or "youtube.com/feeds/videos.xml" in url
+    origin = normalize_origin(source.get("origin"))
 
     for entry in feed.entries[:10]:
         if len(items) >= max_items:
@@ -552,7 +634,7 @@ def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[Candi
                 image_url = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
             if not summary:
                 summary = clean_html_text(
-                    getattr(entry, "media_description", "") or title, max_len=800
+                    getattr(entry, "media_description", "") or title, max_len=1200
                 )
 
         published = (
@@ -567,6 +649,7 @@ def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[Candi
                 source_name=source["name"],
                 category=source["category"],
                 source_type=source.get("type", "rss"),
+                origin=origin,
                 weight=float(source.get("weight", 1.0)),
                 title=title,
                 url=final_url,
@@ -583,6 +666,7 @@ def collect_wikipedia_featured(
 ) -> list[CandidateItem]:
     base_url = source["url"].rstrip("/")
     items: list[CandidateItem] = []
+    origin = normalize_origin(source.get("origin"))
     for delta in (0, 1):
         d = target_date.astimezone(timezone.utc) - timedelta(days=delta)
         endpoint = f"{base_url}/{d:%Y}/{d:%m}/{d:%d}"
@@ -624,6 +708,7 @@ def collect_wikipedia_featured(
                         source_name=f"{source['name']} ({label})",
                         category=source["category"],
                         source_type="wikipedia_featured",
+                        origin=origin,
                         weight=float(source.get("weight", 1.1)),
                         title=title,
                         url=page_url,
@@ -636,7 +721,7 @@ def collect_wikipedia_featured(
                 break
         except Exception as exc:
             logger.warning("Errore Wikipedia Featured %s: %s", endpoint, exc)
-    return items[:4]
+    return items[:2]
 
 
 def fetch_one_source(src: dict[str, Any], target_date: datetime) -> list[CandidateItem]:
@@ -644,13 +729,77 @@ def fetch_one_source(src: dict[str, Any], target_date: datetime) -> list[Candida
         stype = src.get("type", "rss")
         if stype == "wikipedia_featured":
             batch = collect_wikipedia_featured(src, target_date)
+        elif stype == "hn_api":
+            batch = collect_hn_api(src, max_items=4)
         else:
-            batch = collect_rss_source(src, max_items=4)
-        logger.info("Fonte %-26s -> %d candidati", src["name"][:26], len(batch))
+            batch = collect_rss_source(src, max_items=3)
+        logger.info("Fonte %-26s (%s) -> %d candidati", src["name"][:26], src.get("origin", "editorial"), len(batch))
         return batch
     except Exception as exc:
         logger.warning("Fonte fallita (%s): %s", src.get("name"), exc)
         return []
+
+
+def select_balanced_pool(
+    deduped: list[CandidateItem],
+    max_per_source: int = MAX_PER_SOURCE_IN_POOL,
+    total_cap: int = MAX_CANDIDATES_FOR_LLM,
+) -> list[CandidateItem]:
+    """
+    Costruisce un pool equilibrato 50/50 (~18 bottom_up + ~18 editorial),
+    limitando tassativamente a max_per_source elementi per singola fonte
+    e bilanciando le categorie.
+    """
+    # 1. Cap rigoroso per singola fonte
+    by_source: dict[str, list[CandidateItem]] = defaultdict(list)
+    for item in deduped:
+        by_source[item.source_id].append(item)
+
+    capped: list[CandidateItem] = []
+    for src_items in by_source.values():
+        src_items.sort(key=lambda x: x.score, reverse=True)
+        capped.extend(src_items[:max_per_source])
+
+    def pick_half(pool_items: list[CandidateItem], limit: int) -> list[CandidateItem]:
+        by_cat: dict[str, list[CandidateItem]] = defaultdict(list)
+        for it in pool_items:
+            by_cat[it.category].append(it)
+        for cat_list in by_cat.values():
+            cat_list.sort(key=lambda x: x.score, reverse=True)
+
+        picked: list[CandidateItem] = []
+        # Round-robin tra categorie per evitare che una sola categoria saturi la metà
+        round_idx = 0
+        while len(picked) < limit:
+            added_this_round = False
+            cats = sorted(by_cat.keys(), key=lambda c: len(by_cat[c]), reverse=True)
+            for c in cats:
+                if round_idx < len(by_cat[c]) and len(picked) < limit:
+                    picked.append(by_cat[c][round_idx])
+                    added_this_round = True
+            if not added_this_round:
+                break
+            round_idx += 1
+        return picked
+
+    bottom_items = [x for x in capped if x.origin == "bottom_up"]
+    editorial_items = [x for x in capped if x.origin != "bottom_up"]
+
+    half = total_cap // 2
+    picked_bottom = pick_half(bottom_items, half)
+    picked_editorial = pick_half(editorial_items, total_cap - len(picked_bottom))
+
+    # Se una metà ha meno elementi disponibili, riempi con l'altra
+    if len(picked_bottom) + len(picked_editorial) < total_cap:
+        used_urls = {x.url for x in picked_bottom + picked_editorial}
+        remainder = [x for x in capped if x.url not in used_urls]
+        remainder.sort(key=lambda x: x.score, reverse=True)
+        needed = total_cap - (len(picked_bottom) + len(picked_editorial))
+        picked_editorial.extend(remainder[:needed])
+
+    merged = picked_bottom + picked_editorial
+    merged.sort(key=lambda x: x.score, reverse=True)
+    return merged
 
 
 def collect_all_candidates(
@@ -662,7 +811,7 @@ def collect_all_candidates(
 ) -> list[CandidateItem]:
     all_items: list[CandidateItem] = []
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         futures = [pool.submit(fetch_one_source, src, target_date) for src in sources]
         for fut in as_completed(futures):
             all_items.extend(fut.result())
@@ -681,17 +830,13 @@ def collect_all_candidates(
         item.score = item.weight * boost + random.uniform(0.0, 0.15)
         deduped.append(item)
 
-    by_cat: dict[str, list[CandidateItem]] = defaultdict(list)
-    for item in deduped:
-        by_cat[item.category].append(item)
-
-    balanced: list[CandidateItem] = []
-    for cat_items in by_cat.values():
-        cat_items.sort(key=lambda x: x.score, reverse=True)
-        balanced.extend(cat_items[:6])
-
-    balanced.sort(key=lambda x: x.score, reverse=True)
-    selected_pool = balanced[:MAX_CANDIDATES_FOR_LLM]
+    selected_pool = select_balanced_pool(deduped)
+    logger.info(
+        "Pool bilanciato pronto: %d candidati (%d bottom_up, %d editorial)",
+        len(selected_pool),
+        sum(1 for x in selected_pool if x.origin == "bottom_up"),
+        sum(1 for x in selected_pool if x.origin != "bottom_up"),
+    )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         enriched = list(pool.map(enrich_candidate_from_page, selected_pool))
@@ -700,28 +845,84 @@ def collect_all_candidates(
 
 
 # ---------------------------------------------------------------------------
-# Curatore Gemini (google-genai Interactions API)
+# Curatore Gemini (google-genai Interactions API) & Validazione Rigida
 # ---------------------------------------------------------------------------
 
 CURATOR_SYSTEM_PROMPT = """Sei il Curatore Editoriale di "Potentia", un distillatore quotidiano di micro-informazioni ad alta densità.
 
 FILOSOFIA GUIDA ("POTENZA E POTENZIALITÀ"):
-Il tuo utente rifiuta il doom scrolling, il gossip tecnologico, la cronaca sterile e il clickbait. Cerca invece idee, tecnologie, scoperte scientifiche, oggetti di design, tecniche di making/stampa 3D/ESP32, lenti psicologiche o concetti filosofici che incarnino il concetto filosofico di "potenza" (potentia): qualcosa che aumenta concretamente la capacità di comprendere la realtà, risolvere un problema, creare qualcosa di nuovo o vedere una possibilità che prima non esisteva.
+Il tuo utente rifiuta il doom scrolling, il gossip tecnologico, la cronaca sterile e il clickbait. Cerca invece idee, progetti costruiti dal basso, scoperte scientifiche, oggetti di design, tecniche di making/stampa 3D/ESP32, lenti psicologiche o concetti filosofici che incarnino il concetto di "potenza" (potentia): qualcosa che aumenta concretamente la capacità di comprendere la realtà, risolvere un problema, creare qualcosa di nuovo o vedere una possibilità che prima non esisteva.
 
-REGOLE DI SELEZIONE (SU CANDIDATI DEL GIORNO):
-1. Seleziona esattamente 10 elementi distinti (candidate_index univoci):
-   - 8 elementi allineati alle aree forti e ai feedback positivi recenti (AI pratica e agenti, ecosistema Google/Android/Samsung, stampa 3D/materiali/CAD/ESP32/hardware DIY, design industriale, scienza/sistemi/energia, psicologia applicata e filosofia), con `is_wildcard = false`.
-   - 2 elementi "Jolly / Serendipità": fuori dai soliti schemi ma comunque ricchi di potenzialità (es. artigianato insolito, storia della tecnica, biologia sorprendente, urbanistica, voci enciclopediche curiose), con `is_wildcard = true`.
-2. Scarta sempre: polemiche politiche quotidiane, rumor su smartphone privi di reale novità concettuale, liste clickbait ("10 cose che..."), contenuti chiaramente promozionali o video brevi/Shorts.
-3. Massima varietà: MAI più di 2 carte della stessa categoria nello stesso giorno (tassativo su tutte le categorie).
+REGOLE DI SELEZIONE TASSATIVE (SU CANDIDATI DEL GIORNO):
+1. Seleziona esattamente 10 elementi con `candidate_index` univoci:
+   - Esattamente 5 elementi con `origin = "bottom_up"` (progetti indie, Show HN, Hackster, creator YouTube maker/laboratorio) e 5 elementi con `origin = "editorial"` (riviste/blog tecnici).
+   - Di questi 10: 8 in target (`is_wildcard = false`) + 2 "Jolly / Serendipità" (`is_wildcard = true`, fuori schema ma ricchi di potenzialità).
+2. TASSO DI DIVERSITÀ OBBLIGATORIO:
+   - MAI più di 1 carta dalla stessa fonte (`source_title` / `source_id`) nello stesso giorno.
+   - MAI più di 2 carte della stessa `category` nello stesso giorno (su tutte le categorie, inclusa Jolly Serendipità).
+3. Scarta sempre: polemiche politiche quotidiane, rumor su smartphone privi di reale novità concettuale, liste clickbait, comunicati promozionali vuoti o video brevi/Shorts.
 
 REGOLE DI SCRITTURA PER OGNI CARTA (LINGUA: ITALIANO):
 - `title`: max 9 parole, chiaro, evocativo, zero punti esclamativi urlati.
-- `core_idea`: sviluppo approfondito ma denso e cristallino in italiano (90–140 parole, circa 7–10 righe, diviso in 2 o 3 paragrafi brevi separati da `\n\n`). Nel primo paragrafo inquadra il problema o il contesto; nel secondo spiega il meccanismo concreto, l'esperimento, i numeri o l'architettura presenti nella fonte; nell'eventuale terzo paragrafo chiarisci limiti o implicazioni pratiche. Zero fuffa, alta densità informativa, traducendo con precisione anche da fonti inglesi.
+- `core_idea`: sviluppo approfondito ma denso e cristallino in italiano (90–140 parole, circa 7–10 righe, diviso in 2 o 3 paragrafi brevi separati da `\n\n`). Nel primo paragrafo inquadra il problema o il contesto; nel secondo spiega il meccanismo concreto, l'esperimento, i numeri o la soluzione tecnica nella fonte; nell'eventuale terzo paragrafo chiarisci limiti o implicazioni pratiche. Zero fuffa, alta densità informativa, traducendo con precisione anche da fonti inglesi.
 - `potentia_angle`: 2-3 righe incisive che rispondono a "Quale nuova capacità o possibilità apre questo spunto?": spiega perché questa idea o tecnica amplia la potenza d'azione, di progettazione o di comprensione critica del lettore.
 - `read_seconds`: stima onesta tra 45 e 90 secondi.
 - `svg_diagram`: se `has_image` del candidato è `false`, genera un diagramma SVG minimale valido (`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220">...</svg>`) con sfondo `#F6F3EC`, max 4 blocchi/nodi e frecce pulite, colori caldi sobrii (`#1F3A5F`, `#C86D51`, `#2C3531`, `#E7E0D3`), e testo italiano brevissimo e leggibile. Se `has_image` è `true`, imposta `svg_diagram` a stringa vuota `""`.
 - Rispondi esclusivamente in formato JSON valido conforme allo schema richiesto."""
+
+
+def check_selection_constraints(
+    raw_cards: list[dict[str, Any]], candidates: list[CandidateItem]
+) -> list[str]:
+    """Verifica i vincoli di diversità sulla selezione proposta da Gemini."""
+    errors: list[str] = []
+    if len(raw_cards) != TARGET_CARDS:
+        errors.append(f"Numero carte diverso da {TARGET_CARDS}: {len(raw_cards)}")
+
+    used_indices: set[int] = set()
+    source_counts: Counter[str] = Counter()
+    cat_counts: Counter[str] = Counter()
+    origin_counts: Counter[str] = Counter()
+
+    for item in raw_cards:
+        try:
+            c_idx = int(item.get("candidate_index", -1))
+        except (TypeError, ValueError):
+            errors.append("candidate_index non valido")
+            continue
+        if c_idx < 0 or c_idx >= len(candidates):
+            errors.append(f"candidate_index fuori range: {c_idx}")
+            continue
+        if c_idx in used_indices:
+            errors.append(f"candidate_index duplicato: {c_idx}")
+            continue
+        used_indices.add(c_idx)
+        cand = candidates[c_idx]
+        cat = str(item.get("category") or cand.category).strip()
+        if cat not in ALLOWED_CATEGORIES:
+            cat = cand.category
+        source_counts[cand.source_id] += 1
+        cat_counts[cat] += 1
+        origin_counts[cand.origin] += 1
+
+    for sid, cnt in source_counts.items():
+        if cnt > MAX_PER_SOURCE_FINAL:
+            errors.append(f"Troppi elementi dalla fonte '{sid}': {cnt} (max {MAX_PER_SOURCE_FINAL})")
+
+    for cat, cnt in cat_counts.items():
+        if cnt > MAX_PER_CATEGORY_FINAL:
+            errors.append(f"Troppi elementi nella categoria '{cat}': {cnt} (max {MAX_PER_CATEGORY_FINAL})")
+
+    bottom_avail = len({c.source_id for c in candidates if c.origin == "bottom_up"})
+    editorial_avail = len({c.source_id for c in candidates if c.origin != "bottom_up"})
+    if bottom_avail >= TARGET_BOTTOM_UP and editorial_avail >= TARGET_EDITORIAL:
+        if origin_counts["bottom_up"] != TARGET_BOTTOM_UP or origin_counts["editorial"] != TARGET_EDITORIAL:
+            errors.append(
+                f"Bilanciamento origin non rispettato: {origin_counts['bottom_up']} bottom_up e "
+                f"{origin_counts['editorial']} editorial (richiesti {TARGET_BOTTOM_UP} + {TARGET_EDITORIAL})"
+            )
+
+    return errors
 
 
 def curate_with_gemini(
@@ -742,7 +943,9 @@ def curate_with_gemini(
         serialized_candidates.append(
             {
                 "candidate_index": i,
+                "origin": c.origin,
                 "category_hint": c.category,
+                "source_id": c.source_id,
                 "source_title": c.source_name,
                 "source_url": c.url,
                 "has_image": bool(c.image_url),
@@ -752,13 +955,15 @@ def curate_with_gemini(
             }
         )
 
-    user_prompt = (
+    base_prompt = (
         f"Data di oggi: {target_date_str}\n\n"
         f"Contesto feedback recente dell'utente:\n{feedback_text}\n\n"
         f"Candidati raccolti oggi ({len(serialized_candidates)} elementi):\n"
         f"{json.dumps(serialized_candidates, ensure_ascii=False, indent=2)}\n\n"
-        f"Seleziona esattamente {TARGET_CARDS} candidate_index distinti (8 target con is_wildcard=false + 2 Jolly con is_wildcard=true) "
-        f"e restituisci le 10 carte in italiano secondo lo schema."
+        f"Seleziona esattamente {TARGET_CARDS} candidate_index distinti rispettando TASSATIVAMENTE: "
+        f"{TARGET_BOTTOM_UP} con origin='bottom_up' + {TARGET_EDITORIAL} con origin='editorial', "
+        f"MAX {MAX_PER_SOURCE_FINAL} per singolo source_id, MAX {MAX_PER_CATEGORY_FINAL} per category, "
+        f"8 target (is_wildcard=false) + 2 Jolly (is_wildcard=true)."
     )
 
     models_to_try = [PRIMARY_MODEL]
@@ -766,39 +971,70 @@ def curate_with_gemini(
         models_to_try.append(FALLBACK_MODEL)
 
     last_error: Optional[Exception] = None
+    best_partial: Optional[tuple[list[dict[str, Any]], str]] = None
+
     for model_name in models_to_try:
-        try:
-            logger.info("Invio %d candidati a Gemini (%s)...", len(candidates), model_name)
-            interaction = client.interactions.create(
-                model=model_name,
-                system_instruction=CURATOR_SYSTEM_PROMPT,
-                input=user_prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": DAILY_DOSE_SCHEMA,
-                },
-            )
-            raw_json = interaction.output_text
-            if not raw_json:
-                raise ValueError(f"Risposta vuota da {model_name}")
-            parsed = json.loads(raw_json)
-            cards = parsed.get("cards") if isinstance(parsed, dict) else None
-            if not isinstance(cards, list) or len(cards) < TARGET_CARDS:
-                raise ValueError(
-                    f"Numero carte insufficiente da {model_name}: {len(cards) if isinstance(cards, list) else 'non-list'}"
+        prompt_to_send = base_prompt
+        for attempt in (1, 2):
+            try:
+                logger.info(
+                    "Invio %d candidati a Gemini (%s, tentativo %d)...",
+                    len(candidates),
+                    model_name,
+                    attempt,
                 )
-            logger.info("Curazione completata con successo usando %s.", model_name)
-            return cards[:TARGET_CARDS], model_name
-        except Exception as exc:
-            logger.warning("Chiamata a %s fallita: %s", model_name, exc)
-            last_error = exc
+                interaction = client.interactions.create(
+                    model=model_name,
+                    system_instruction=CURATOR_SYSTEM_PROMPT,
+                    input=prompt_to_send,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": DAILY_DOSE_SCHEMA,
+                    },
+                )
+                raw_json = interaction.output_text
+                if not raw_json:
+                    raise ValueError(f"Risposta vuota da {model_name}")
+                parsed = json.loads(raw_json)
+                cards = parsed.get("cards") if isinstance(parsed, dict) else None
+                if not isinstance(cards, list) or len(cards) < TARGET_CARDS:
+                    raise ValueError(
+                        f"Numero carte insufficiente da {model_name}: {len(cards) if isinstance(cards, list) else 'non-list'}"
+                    )
+
+                best_partial = (cards[:TARGET_CARDS], model_name)
+                violations = check_selection_constraints(best_partial[0], candidates)
+                if not violations:
+                    logger.info("Curazione valida completata con %s (tentativo %d).", model_name, attempt)
+                    return best_partial
+
+                logger.warning(
+                    "Vincoli di diversità violati da %s (tentativo %d): %s",
+                    model_name,
+                    attempt,
+                    "; ".join(violations),
+                )
+                prompt_to_send = (
+                    base_prompt
+                    + "\n\nCORREZIONE OBBLIGATORIA rispetto al tentativo precedente: "
+                    + " | ".join(violations)
+                    + ". Riscrivi la selezione rispettando tutti i vincoli numerici."
+                )
+            except Exception as exc:
+                logger.warning("Chiamata a %s (tentativo %d) fallita: %s", model_name, attempt, exc)
+                last_error = exc
+                break
+
+    if best_partial is not None:
+        logger.warning("Uso miglior output parziale + riparazione deterministica Python.")
+        return best_partial
 
     raise RuntimeError(f"Tutti i modelli Gemini hanno fallito: {last_error}")
 
 
 # ---------------------------------------------------------------------------
-# Assemblaggio Finale & Persistenza
+# Assemblaggio Finale & Riparazione Deterministica
 # ---------------------------------------------------------------------------
 
 
@@ -836,26 +1072,131 @@ def build_final_cards(
     candidates: list[CandidateItem],
     date_str: str,
 ) -> list[dict[str, Any]]:
-    final_cards: list[dict[str, Any]] = []
+    """
+    Costruisce le 10 carte finali applicando enforcement deterministico su:
+    - max 1 carta per source_id
+    - max 2 carte per category
+    - bilanciamento 5 bottom_up + 5 editorial (quando disponibili nel pool)
+    - zero URL short-form
+    """
     used_indices: set[int] = set()
+    source_counts: Counter[str] = Counter()
+    cat_counts: Counter[str] = Counter()
+    origin_counts: Counter[str] = Counter()
 
-    for idx, item in enumerate(raw_cards):
-        c_idx = int(item.get("candidate_index", -1))
+    bottom_avail = len({c.source_id for c in candidates if c.origin == "bottom_up"})
+    editorial_avail = len({c.source_id for c in candidates if c.origin != "bottom_up"})
+    enforce_origin = bottom_avail >= TARGET_BOTTOM_UP and editorial_avail >= TARGET_EDITORIAL
+
+    accepted: list[tuple[int, Optional[dict[str, Any]], str]] = []
+
+    # Pass 1: accetta le scelte di Gemini che rispettano tutti i vincoli
+    for item in raw_cards:
+        try:
+            c_idx = int(item.get("candidate_index", -1))
+        except (TypeError, ValueError):
+            continue
         if c_idx < 0 or c_idx >= len(candidates) or c_idx in used_indices:
-            c_idx = next(
-                (j for j in range(len(candidates)) if j not in used_indices),
-                0,
-            )
-        used_indices.add(c_idx)
+            continue
         src = candidates[c_idx]
+        if is_blocked_short_url(src.url, src.title, src.summary):
+            continue
 
-        title = str(item.get("title") or src.title).strip()
-        core_idea = str(item.get("core_idea") or src.summary).strip()
-        potentia_angle = str(item.get("potentia_angle") or "").strip()
-        category = str(item.get("category") or src.category).strip()
-        if category not in ALLOWED_CATEGORIES:
-            category = src.category if src.category in ALLOWED_CATEGORIES else "Jolly Serendipità"
-        read_seconds = max(45, min(95, int(item.get("read_seconds") or 60)))
+        cat = str(item.get("category") or src.category).strip()
+        if cat not in ALLOWED_CATEGORIES:
+            cat = src.category if src.category in ALLOWED_CATEGORIES else "Jolly Serendipità"
+
+        origin_cap = TARGET_BOTTOM_UP if src.origin == "bottom_up" else TARGET_EDITORIAL
+        if source_counts[src.source_id] >= MAX_PER_SOURCE_FINAL:
+            continue
+        if cat_counts[cat] >= MAX_PER_CATEGORY_FINAL:
+            continue
+        if enforce_origin and origin_counts[src.origin] >= origin_cap:
+            continue
+
+        used_indices.add(c_idx)
+        source_counts[src.source_id] += 1
+        cat_counts[cat] += 1
+        origin_counts[src.origin] += 1
+        accepted.append((c_idx, item, cat))
+
+    # Pass 2: ripara eventuali slot mancanti scegliendo i migliori candidati compatibili
+    if len(accepted) < TARGET_CARDS:
+        sorted_pool = sorted(
+            [(i, c) for i, c in enumerate(candidates) if i not in used_indices],
+            key=lambda x: x[1].score,
+            reverse=True,
+        )
+        while len(accepted) < TARGET_CARDS:
+            needed_origin: Optional[str] = None
+            if enforce_origin:
+                if origin_counts["bottom_up"] < TARGET_BOTTOM_UP:
+                    needed_origin = "bottom_up"
+                elif origin_counts["editorial"] < TARGET_EDITORIAL:
+                    needed_origin = "editorial"
+
+            chosen_pair: Optional[tuple[int, CandidateItem]] = None
+            # Prova prima con tutti i vincoli (origin + source + category)
+            for i, c in sorted_pool:
+                if i in used_indices or is_blocked_short_url(c.url, c.title, c.summary):
+                    continue
+                if needed_origin and c.origin != needed_origin:
+                    continue
+                if source_counts[c.source_id] >= MAX_PER_SOURCE_FINAL:
+                    continue
+                if cat_counts[c.category] >= MAX_PER_CATEGORY_FINAL:
+                    continue
+                chosen_pair = (i, c)
+                break
+
+            # Fallback rilassato (mantieni comunque max 1 per source_id e max 2 per category)
+            if chosen_pair is None:
+                for i, c in sorted_pool:
+                    if i in used_indices or is_blocked_short_url(c.url, c.title, c.summary):
+                        continue
+                    if source_counts[c.source_id] >= MAX_PER_SOURCE_FINAL:
+                        continue
+                    if cat_counts[c.category] >= MAX_PER_CATEGORY_FINAL:
+                        continue
+                    chosen_pair = (i, c)
+                    break
+
+            # Ultimo fallback se pool davvero minuscolo
+            if chosen_pair is None:
+                for i, c in sorted_pool:
+                    if i not in used_indices and not is_blocked_short_url(c.url, c.title, c.summary):
+                        chosen_pair = (i, c)
+                        break
+
+            if chosen_pair is None:
+                break
+
+            c_idx, src = chosen_pair
+            used_indices.add(c_idx)
+            source_counts[src.source_id] += 1
+            cat_counts[src.category] += 1
+            origin_counts[src.origin] += 1
+            accepted.append((c_idx, None, src.category))
+
+    final_cards: list[dict[str, Any]] = []
+    for idx, (c_idx, item, cat) in enumerate(accepted[:TARGET_CARDS]):
+        src = candidates[c_idx]
+        if item is not None:
+            title = str(item.get("title") or src.title).strip()
+            core_idea = str(item.get("core_idea") or src.summary).strip()
+            potentia_angle = str(item.get("potentia_angle") or "").strip()
+            read_seconds = max(45, min(95, int(item.get("read_seconds") or 60)))
+            is_wildcard = bool(item.get("is_wildcard", cat == "Jolly Serendipità"))
+            raw_svg = item.get("svg_diagram")
+        else:
+            title = src.title.strip()
+            core_idea = src.summary.strip()
+            potentia_angle = (
+                "Spunto selezionato per ampliare il repertorio pratico e concettuale oltre il feed tradizionale."
+            )
+            read_seconds = 60
+            is_wildcard = cat == "Jolly Serendipità"
+            raw_svg = None
 
         if is_blocked_short_url(src.url, title, core_idea):
             raise RuntimeError(f"Violazione regola anti-Short rilevata su {src.url}")
@@ -864,17 +1205,13 @@ def build_final_cards(
         card_id = f"pot-{date_str.replace('-', '')}-{idx + 1:02d}-{short_hash}"
 
         image_url = src.image_url if is_valid_image_url(src.image_url) else None
-        svg_diagram = (
-            None
-            if image_url
-            else sanitize_svg(item.get("svg_diagram"), title, category)
-        )
+        svg_diagram = None if image_url else sanitize_svg(raw_svg, title, cat)
 
         final_cards.append(
             {
                 "id": card_id,
                 "date": date_str,
-                "category": category,
+                "category": cat,
                 "read_seconds": read_seconds,
                 "title": title,
                 "image_url": image_url,
@@ -883,7 +1220,8 @@ def build_final_cards(
                 "potentia_angle": potentia_angle,
                 "source_title": src.source_name.strip(),
                 "source_url": src.url.strip(),
-                "is_wildcard": bool(item.get("is_wildcard", False)),
+                "is_wildcard": is_wildcard,
+                "origin": src.origin,
             }
         )
     return final_cards

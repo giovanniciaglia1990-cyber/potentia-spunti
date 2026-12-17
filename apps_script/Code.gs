@@ -47,7 +47,7 @@ function ensureSheetHeaders_(ss) {
   const specs = [
     {
       name: CONFIG.SHEETS.FONTI,
-      headers: ['id', 'name', 'category', 'type', 'url', 'active', 'weight', 'notes'],
+      headers: ['id', 'name', 'category', 'type', 'url', 'active', 'weight', 'notes', 'origin'],
     },
     {
       name: CONFIG.SHEETS.FEEDBACK,
@@ -130,6 +130,7 @@ function doGet(e) {
         url: String(r.url || '').trim(),
         active: r.active === true || String(r.active).toUpperCase() === 'TRUE',
         weight: Number(r.weight) || 1.0,
+        origin: String(r.origin || 'editorial').trim() || 'editorial',
         notes: String(r.notes || '').trim(),
       }));
 
