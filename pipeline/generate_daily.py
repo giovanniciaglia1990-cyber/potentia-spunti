@@ -47,7 +47,7 @@ ROME_TZ = ZoneInfo("Europe/Rome")
 FEED_TIMEOUT = 7
 HTML_TIMEOUT = 5
 MAX_FEED_BYTES = 450_000
-MAX_HTML_BYTES = 220_000
+MAX_HTML_BYTES = 280_000
 USER_AGENT = (
     "PotentiaCurator/1.0 (+https://github.com/giovanniciaglia1990-cyber/potentia-spunti)"
 )
@@ -119,7 +119,7 @@ DAILY_DOSE_SCHEMA: dict[str, Any] = {
                     },
                     "read_seconds": {
                         "type": "integer",
-                        "description": "Stima onesta del tempo di lettura tra 20 e 45 secondi.",
+                        "description": "Stima onesta del tempo di lettura tra 45 e 90 secondi.",
                     },
                     "title": {
                         "type": "string",
@@ -127,11 +127,11 @@ DAILY_DOSE_SCHEMA: dict[str, Any] = {
                     },
                     "core_idea": {
                         "type": "string",
-                        "description": "Sintesi densa in italiano (3-5 righe) che spiega meccanismo, scoperta o fatto concreto.",
+                        "description": "Sviluppo approfondito e cristallino in italiano (90-140 parole, diviso in 2 o 3 paragrafi brevi separati da doppio a capo \\n\\n). Spiega il contesto, il meccanismo tecnico/concettuale e i dettagli concreti.",
                     },
                     "potentia_angle": {
                         "type": "string",
-                        "description": "1-2 righe in italiano su quale nuova capacità di comprendere, creare o agire apre.",
+                        "description": "2-3 righe in italiano su quale nuova capacità pratica di comprendere, progettare, decidere o creare apre questo spunto.",
                     },
                     "svg_diagram": {
                         "type": "string",
@@ -313,7 +313,7 @@ def extract_image_from_feed_entry(entry: Any) -> Optional[str]:
 def enrich_candidate_from_page(item: CandidateItem) -> CandidateItem:
     if item.source_type != "rss":
         return item
-    if item.image_url and len(item.summary) >= 160:
+    if item.image_url and len(item.summary) >= 600:
         return item
     try:
         resp = requests.get(
@@ -349,17 +349,17 @@ def enrich_candidate_from_page(item: CandidateItem) -> CandidateItem:
                         item.image_url = cand
                         break
 
-        if len(item.summary) < 160:
+        if len(item.summary) < 600:
             paragraphs = []
             for p in soup.find_all("p"):
                 txt = re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
-                if len(txt) >= 60:
+                if len(txt) >= 55:
                     paragraphs.append(txt)
-                if sum(len(x) for x in paragraphs) >= 900:
+                if sum(len(x) for x in paragraphs) >= 1900:
                     break
             extra = " ".join(paragraphs)
             if len(extra) > len(item.summary):
-                item.summary = extra[:1050]
+                item.summary = extra[:2000]
     except Exception:
         pass
     return item
@@ -535,7 +535,7 @@ def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[Candi
             raw_summary = entry.content[0].get("value", "")
         if not raw_summary:
             raw_summary = getattr(entry, "summary", "") or getattr(entry, "description", "") or ""
-        summary = clean_html_text(raw_summary, max_len=900)
+        summary = clean_html_text(raw_summary, max_len=1600)
 
         if is_blocked_short_url(raw_link, title, summary):
             continue
@@ -628,7 +628,7 @@ def collect_wikipedia_featured(
                         title=title,
                         url=page_url,
                         published=d.strftime("%Y-%m-%d"),
-                        summary=extract[:900],
+                        summary=extract[:1600],
                         image_url=thumb if is_valid_image_url(thumb) else None,
                     )
                 )
@@ -717,9 +717,9 @@ REGOLE DI SELEZIONE (SU CANDIDATI DEL GIORNO):
 
 REGOLE DI SCRITTURA PER OGNI CARTA (LINGUA: ITALIANO):
 - `title`: max 9 parole, chiaro, evocativo, zero punti esclamativi urlati.
-- `core_idea`: 3-5 righe dense e cristalline in italiano. Spiega il meccanismo, la scoperta o il fatto concreto traducendo con precisione anche da fonti inglesi. Inserisci dettagli tecnici, numerici o concettuali reali presenti nella fonte.
-- `potentia_angle`: 1-2 righe che rispondono a "Quale nuova capacità o possibilità apre questo spunto?": spiega perché questa informazione amplia la potenza d'azione, di pensiero o creativa del lettore.
-- `read_seconds`: stima onesta tra 20 e 45 secondi.
+- `core_idea`: sviluppo approfondito ma denso e cristallino in italiano (90–140 parole, circa 7–10 righe, diviso in 2 o 3 paragrafi brevi separati da `\n\n`). Nel primo paragrafo inquadra il problema o il contesto; nel secondo spiega il meccanismo concreto, l'esperimento, i numeri o l'architettura presenti nella fonte; nell'eventuale terzo paragrafo chiarisci limiti o implicazioni pratiche. Zero fuffa, alta densità informativa, traducendo con precisione anche da fonti inglesi.
+- `potentia_angle`: 2-3 righe incisive che rispondono a "Quale nuova capacità o possibilità apre questo spunto?": spiega perché questa idea o tecnica amplia la potenza d'azione, di progettazione o di comprensione critica del lettore.
+- `read_seconds`: stima onesta tra 45 e 90 secondi.
 - `svg_diagram`: se `has_image` del candidato è `false`, genera un diagramma SVG minimale valido (`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220">...</svg>`) con sfondo `#F6F3EC`, max 4 blocchi/nodi e frecce pulite, colori caldi sobrii (`#1F3A5F`, `#C86D51`, `#2C3531`, `#E7E0D3`), e testo italiano brevissimo e leggibile. Se `has_image` è `true`, imposta `svg_diagram` a stringa vuota `""`.
 - Rispondi esclusivamente in formato JSON valido conforme allo schema richiesto."""
 
@@ -855,7 +855,7 @@ def build_final_cards(
         category = str(item.get("category") or src.category).strip()
         if category not in ALLOWED_CATEGORIES:
             category = src.category if src.category in ALLOWED_CATEGORIES else "Jolly Serendipità"
-        read_seconds = max(20, min(45, int(item.get("read_seconds") or 30)))
+        read_seconds = max(45, min(95, int(item.get("read_seconds") or 60)))
 
         if is_blocked_short_url(src.url, title, core_idea):
             raise RuntimeError(f"Violazione regola anti-Short rilevata su {src.url}")
