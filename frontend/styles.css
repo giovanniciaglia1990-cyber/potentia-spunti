@@ -242,6 +242,7 @@ body {
 .card-media {
   width: 100%;
   aspect-ratio: 16 / 9;
+  max-height: 190px;
   background: var(--surface-alt);
   overflow: hidden;
   display: flex;
@@ -264,13 +265,13 @@ body {
 }
 
 .card-body {
-  padding: 18px 18px 14px;
+  padding: 15px 16px 12px;
 }
 
 .card-title {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   font-family: var(--font-serif);
-  font-size: clamp(1.28rem, 3.8vw, 1.55rem);
+  font-size: clamp(1.22rem, 3.6vw, 1.5rem);
   font-weight: 650;
   line-height: 1.24;
   letter-spacing: -0.015em;
@@ -278,10 +279,10 @@ body {
 }
 
 .card-core {
-  font-size: 0.98rem;
-  line-height: 1.62;
+  font-size: 0.95rem;
+  line-height: 1.56;
   color: var(--ink-soft);
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .card-core p {
