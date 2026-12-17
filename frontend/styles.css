@@ -318,6 +318,14 @@ body {
   font-weight: 500;
 }
 
+.card-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .source-link {
   display: inline-flex;
   align-items: center;
@@ -333,6 +341,31 @@ body {
 
 .source-link:hover {
   color: var(--accent);
+}
+
+.gemini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gemini-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.gemini-btn:active {
+  transform: scale(0.97);
 }
 
 /* 3 Actions */
@@ -765,6 +798,13 @@ body {
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 12px;
+}
+
+.detail-footer-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .danger-link {

@@ -57,6 +57,7 @@
     cardPotentia: document.getElementById('card-potentia'),
     cardSourceLink: document.getElementById('card-source-link'),
     cardSourceText: document.getElementById('card-source-text'),
+    btnGeminiDeep: document.getElementById('btn-gemini-deep'),
 
     btnSave: document.getElementById('btn-save'),
     btnUp: document.getElementById('btn-up'),
@@ -89,6 +90,7 @@
     detailPotentia: document.getElementById('detail-potentia'),
     detailSourceLink: document.getElementById('detail-source-link'),
     detailSourceText: document.getElementById('detail-source-text'),
+    btnDetailGemini: document.getElementById('btn-detail-gemini'),
     btnRemoveLocalSaved: document.getElementById('btn-remove-local-saved'),
 
     settingsModal: document.getElementById('settings-modal'),
@@ -627,6 +629,79 @@
     }
   }
 
+  function buildGeminiPrompt(card) {
+    if (!card) return '';
+    const lines = [
+      `Approfondiamo insieme questo spunto da Potentia (${card.category || 'Tema'}):`,
+      '',
+      `Titolo: ${card.title || ''}`,
+      card.core_idea ? `Sintesi: ${card.core_idea}` : '',
+      card.potentia_angle ? `Potenza / Possibilità: ${card.potentia_angle}` : '',
+      card.source_title || card.source_url
+        ? `Fonte: ${card.source_title || 'Articolo'} (${card.source_url || ''})`
+        : '',
+      '',
+      'Spiegami i meccanismi chiave dietro questa idea, fammi 2 esempi pratici concreti e suggeriscimi una prima micro-azione o domanda critica per esplorarla meglio.',
+    ];
+    return lines
+      .filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+      .join('\n');
+  }
+
+  async function copyPromptToClipboard(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function shareWithGemini(card) {
+    if (!card) return;
+    const prompt = buildGeminiPrompt(card);
+    if (!prompt) return;
+
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: card.title || 'Spunto Potentia',
+          text: prompt,
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          return;
+        }
+        // Fallback to clipboard + Gemini web app if share is blocked or fails
+      }
+    }
+
+    const copied = await copyPromptToClipboard(prompt);
+    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+    showToast(
+      copied
+        ? 'Prompt copiato: incollalo in Gemini ✦'
+        : 'Apro Gemini: copia lo spunto per continuare ✦'
+    );
+  }
+
   function bindEvents() {
     els.btnTheme.addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme');
@@ -642,6 +717,14 @@
     els.btnSave.addEventListener('click', handleSaveCurrentCard);
     els.btnUp.addEventListener('click', () => handleVote('up'));
     els.btnDown.addEventListener('click', () => handleVote('down'));
+
+    if (els.btnGeminiDeep) {
+      els.btnGeminiDeep.addEventListener('click', () => {
+        const doseCards = getActiveDoseCards();
+        const card = doseCards[state.currentIndex];
+        shareWithGemini(card);
+      });
+    }
 
     els.btnReviewDose.addEventListener('click', () => {
       state.completed = false;
@@ -661,6 +744,11 @@
     els.detailModal.addEventListener('click', (e) => {
       if (e.target === els.detailModal) closeDetailModal();
     });
+    if (els.btnDetailGemini) {
+      els.btnDetailGemini.addEventListener('click', () => {
+        shareWithGemini(state.selectedDetailCard);
+      });
+    }
     els.btnRemoveLocalSaved.addEventListener('click', () => {
       if (!state.selectedDetailCard) return;
       state.savedCards = state.savedCards.filter((c) => c.id !== state.selectedDetailCard.id);
