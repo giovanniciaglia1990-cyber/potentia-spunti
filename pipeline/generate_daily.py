@@ -45,16 +45,16 @@ DAILY_PATH = DATA_DIR / "daily.json"
 ARCHIVE_PATH = DATA_DIR / "archive.json"
 
 ROME_TZ = ZoneInfo("Europe/Rome")
-FEED_TIMEOUT = 7
-HTML_TIMEOUT = 5
+FEED_TIMEOUT = 6
+HTML_TIMEOUT = 4
 MAX_FEED_BYTES = 450_000
-MAX_HTML_BYTES = 280_000
+MAX_HTML_BYTES = 240_000
 USER_AGENT = (
     "PotentiaCurator/1.0 (+https://github.com/giovanniciaglia1990-cyber/potentia-spunti)"
 )
 
-PRIMARY_MODEL = os.environ.get("POTENTIA_GEMINI_MODEL", "gemini-4-hydrogen")
-FALLBACK_MODEL = os.environ.get("POTENTIA_GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+PRIMARY_MODEL = os.environ.get("POTENTIA_GEMINI_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_MODEL = os.environ.get("POTENTIA_GEMINI_FALLBACK_MODEL", "gemini-4-hydrogen")
 
 TARGET_CARDS = 10
 TARGET_BOTTOM_UP = 5
@@ -62,7 +62,7 @@ TARGET_EDITORIAL = 5
 MAX_PER_SOURCE_IN_POOL = 2
 MAX_PER_SOURCE_FINAL = 1
 MAX_PER_CATEGORY_FINAL = 2
-MAX_CANDIDATES_FOR_LLM = 36
+MAX_CANDIDATES_FOR_LLM = 30
 
 ALLOWED_CATEGORIES = [
     "AI & Dev",
@@ -936,7 +936,7 @@ def curate_with_gemini(
             "GEMINI_API_KEY non impostata. Configura la chiave nei GitHub Secrets o nell'ambiente locale."
         )
 
-    client = genai.Client(api_key=api_key, http_options={"timeout": 60_000})
+    client = genai.Client(api_key=api_key, http_options={"timeout": 120_000})
 
     serialized_candidates = []
     for i, c in enumerate(candidates):
@@ -951,7 +951,7 @@ def curate_with_gemini(
                 "has_image": bool(c.image_url),
                 "published": c.published,
                 "title": c.title,
-                "summary": c.summary,
+                "summary": c.summary[:950],
             }
         )
 
