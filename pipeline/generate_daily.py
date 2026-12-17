@@ -713,7 +713,7 @@ REGOLE DI SELEZIONE (SU CANDIDATI DEL GIORNO):
    - 8 elementi allineati alle aree forti e ai feedback positivi recenti (AI pratica e agenti, ecosistema Google/Android/Samsung, stampa 3D/materiali/CAD/ESP32/hardware DIY, design industriale, scienza/sistemi/energia, psicologia applicata e filosofia), con `is_wildcard = false`.
    - 2 elementi "Jolly / Serendipità": fuori dai soliti schemi ma comunque ricchi di potenzialità (es. artigianato insolito, storia della tecnica, biologia sorprendente, urbanistica, voci enciclopediche curiose), con `is_wildcard = true`.
 2. Scarta sempre: polemiche politiche quotidiane, rumor su smartphone privi di reale novità concettuale, liste clickbait ("10 cose che..."), contenuti chiaramente promozionali o video brevi/Shorts.
-3. Massima varietà: mai più di 2 carte della stessa categoria nello stesso giorno (esclusa eventuale etichetta Jolly Serendipità).
+3. Massima varietà: MAI più di 2 carte della stessa categoria nello stesso giorno (tassativo su tutte le categorie).
 
 REGOLE DI SCRITTURA PER OGNI CARTA (LINGUA: ITALIANO):
 - `title`: max 9 parole, chiaro, evocativo, zero punti esclamativi urlati.
