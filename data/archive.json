@@ -28,6 +28,21 @@
     "is_wildcard": true
   },
   {
+    "id": "pot-20261217-10-961275bd",
+    "date": "2026-12-17",
+    "category": "Jolly Serendipità",
+    "read_seconds": 60,
+    "title": "Avengers: Doomsday e la convergenza narrativa dei multiversi cinematografici",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/e/ee/Avengers_Doomsday_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+    "svg_diagram": null,
+    "core_idea": "Nel panorama della cultura pop contemporanea, il film 'Avengers: Doomsday' segna un punto di svolta strutturale nella gestione dei franchise multimediali, portando sullo schermo la convergenza di universi narrativi differenti guidati dalla figura di Victor von Doom. La trama si basa sul collasso pianificato del multiverso, costringendo gruppi di eroi provenienti da linee temporali separate a unire le forze per preservare la propria realtà.\n\nAl di là dell'intrattenimento, l'operazione rappresenta un caso di studio formale su come gestire la complessità e la stratificazione di lore narrative decennali, unendo trame ramificate in un unico punto di chiusura e rilancio.",
+    "potentia_angle": "Offre una prospettiva insolita sulla gestione della complessità narrativa e sulla sintesi di universi informativi frammentati in un unico quadro coerente.",
+    "source_title": "Wikipedia Featured & Curated (Wikipedia Curated)",
+    "source_url": "https://en.wikipedia.org/wiki/Avengers%3A_Doomsday",
+    "is_wildcard": true,
+    "origin": "editorial"
+  },
+  {
     "id": "pot-20261217-10-30e02c84",
     "date": "2026-12-17",
     "category": "AI & Dev",
@@ -55,6 +70,21 @@
     "source_title": "Noema Magazine",
     "source_url": "https://www.noemamag.com/dont-draft-me-into-the-war-on-cancer",
     "is_wildcard": true
+  },
+  {
+    "id": "pot-20261217-09-47ab6ec3",
+    "date": "2026-12-17",
+    "category": "Jolly Serendipità",
+    "read_seconds": 65,
+    "title": "La mobilitazione legale internazionale per mantenere il controllo dei telefoni",
+    "image_url": "https://www.ownyourphone.org/hero-phone.png",
+    "svg_diagram": null,
+    "core_idea": "Il movimento 'Own Your Phone' denuncia come i moderni smartphone e le applicazioni critiche di identità digitale stiano progressivamente escludendo i sistemi non originali o con bootloader sbloccato. Questa tendenza limita l'autonomia dell'utente sulla propria hardware, impedendo l'installazione di sistemi operativi alternativi una volta terminato il supporto ufficiale del produttore.\n\nIl dibattito solleva questioni cruciali sul diritto alla riparazione ecologica e sulla riduzione dei rifiuti elettronici: vincolare il ciclo di vita dell'hardware alla sola obsolescenza del software proprietario rappresenta un vincolo economico e ambientale che le comunità digitali stanno cercando di contrastare legalmente.",
+    "potentia_angle": "Stimola una riflessione critica sulla sovranità digitale individuale e sul diritto di possedere realmente i dispositivi tecnologici che acquistiamo.",
+    "source_title": "Hacker News — Front Page",
+    "source_url": "https://www.ownyourphone.org/",
+    "is_wildcard": true,
+    "origin": "bottom_up"
   },
   {
     "id": "pot-20261217-09-3f189489",
@@ -115,6 +145,21 @@
     "origin": "bottom_up"
   },
   {
+    "id": "pot-20261217-08-41cff546",
+    "date": "2026-12-17",
+    "category": "Filosofia & Psicologia",
+    "read_seconds": 75,
+    "title": "La storia dimenticata del medico che inventò il lavaggio delle mani",
+    "image_url": "https://i0.wp.com/www.themarginalian.org/wp-content/uploads/2025/11/traversal_cover.jpg",
+    "svg_diagram": null,
+    "core_idea": "L'opera di Mary Wollstonecraft e le vite incrociate dei pionieri del pensiero scientifico mostrano come il progresso umano nasca spesso dall'attrito tra intuizione rigorosa e resistenza culturale. Un esempio emblematico è quello di Ignac Semmelweis, il medico che a metà dell'Ottocento intuì la necessità del lavaggio igienico delle mani nelle cliniche ostetriche, riducendo drasticamente la mortalità ma scontrandosi con il rifiuto sdegnato dell'establishment medico dell'epoca.\n\nLa vicenda analizza le dinamiche psicologiche e sociali dell'ostinazione dogmatica, evidenziando quanto sia difficile fare accettare un'evidenza empirica salvifica quando questa mette in discussione lo status quo e le abitudini consolidate della classe dominante.",
+    "potentia_angle": "Fornisce una lente psicologica per riconoscere i bias istituzionali e l'inerzia culturale di fronte a soluzioni semplici ma disruptive.",
+    "source_title": "The Marginalian",
+    "source_url": "https://www.themarginalian.org/2026/12/16/wollstonecraft-godwin-semmelweis/",
+    "is_wildcard": false,
+    "origin": "editorial"
+  },
+  {
     "id": "pot-20261217-08-01e43893",
     "date": "2026-12-17",
     "category": "Filosofia & Psicologia",
@@ -127,6 +172,21 @@
     "source_title": "Psyche",
     "source_url": "https://psyche.co/notes-to-self/why-punching-and-ranting-wont-help-your-anger",
     "is_wildcard": false
+  },
+  {
+    "id": "pot-20261217-07-a398ac67",
+    "date": "2026-12-17",
+    "category": "Filosofia & Psicologia",
+    "read_seconds": 85,
+    "title": "Cinque teorie per svelare il mistero cosmico della materia oscura",
+    "image_url": "https://images.aeonmedia.co/images/450cde4a-6981-4990-90e4-75438a0a19aa/the-search-for-dark-matter-landscape-1.jpg?width=1200&quality=75&format=auto",
+    "svg_diagram": null,
+    "core_idea": "Nel 1933 l'astronomo Fritz Zwicky intuì che le galassie nei cluster si muovevano troppo velocemente per essere trattenute dalla sola gravità della materia visibile, ipotizzando l'esistenza di una massa invisibile dominante. Da allora, il problema della materia oscura è rimasto uno dei nodi irrisolti più affascinanti della fisica moderna, che oggi si divide tra l'ipotesi di particelle esotiche non ancora rilevate e la possibilità di buchi neri primordiali.\n\nAnalizzare queste ipotesi spinge a riflettere sui limiti attuali dei nostri modelli epistemologici: quando i dati osservativi contraddicono la teoria consolidata, l'alternativa oscilla sempre tra la scoperta di nuovi enti nascosti e la revisione radicale delle nostre leggi fondamentali.",
+    "potentia_angle": "Affina il pensiero critico di fronte alle anomalie scientifiche, ricordando che i vuoti di conoscenza nei modelli attuali sono i motori dei più grandi cambi di paradigma.",
+    "source_title": "Aeon Essays & Ideas",
+    "source_url": "https://aeon.co/videos/a-mystery-particle-hidden-black-holes-five-theories-of-dark-matter",
+    "is_wildcard": false,
+    "origin": "editorial"
   },
   {
     "id": "pot-20261217-07-a337db61",
@@ -168,6 +228,21 @@
     "potentia_angle": "Fornisce un ponte concettuale tra algoritmi computazionali e neuroscienze cognitive, arricchendo la comprensione dei processi decisionali umani e biologici.",
     "source_title": "Ars Technica Science",
     "source_url": "https://arstechnica.com/science/2026/12/monkeys-solve-the-knapsack-problem-using-approaches-like-algorithms/",
+    "is_wildcard": false,
+    "origin": "editorial"
+  },
+  {
+    "id": "pot-20261217-06-7ec526ec",
+    "date": "2026-12-17",
+    "category": "Making & 3D",
+    "read_seconds": 70,
+    "title": "Router CNC 4x4 modulare con profili e parti stampate",
+    "image_url": "https://howtomechatronics.com/wp-content/uploads/2026/12/4x4-DIY-CNC-Machine-HTMCNC-3DP-MK2-Complete-guide-150x150.jpg",
+    "svg_diagram": null,
+    "core_idea": "Costruire una macchina a controllo numerico di grande formato (120x120 cm) accessibile ai maker è l'obiettivo raggiunto da questa fresa fai-da-te basata su profili in alluminio serie 20 e componenti stampati in 3D. La struttura consente di lavorare interi pannelli di compensato per realizzare intagli complessi, rilievi tridimensionali e componentistica strutturale con una precisione meccanica notevole.\n\nIl progetto dimostra come la combinazione di parti stampate ad alta resistenza e guide lineari economiche possa democratizzare l'accesso alla fabbricazione digitale di grande formato, riducendo drasticamente i costi d'ingresso per laboratori artigianali e officine domestiche.",
+    "potentia_angle": "Abbatte la barriera economica per l'accesso alla lavorazione di grandi formati, permettendoti di realizzare componenti strutturali in legno e plastica direttamente nel tuo laboratorio.",
+    "source_title": "How To Mechatronics",
+    "source_url": "https://howtomechatronics.com/cnc/large-4x4-diy-cnc-router-complete-guide-htmcnc-3dp-mk2/?utm_source=rss&utm_medium=rss&utm_campaign=large-4x4-diy-cnc-router-complete-guide-htmcnc-3dp-mk2",
     "is_wildcard": false,
     "origin": "editorial"
   },
@@ -258,6 +333,21 @@
     "origin": "editorial"
   },
   {
+    "id": "pot-20261217-05-04eb1e1b",
+    "date": "2026-12-17",
+    "category": "AI & Dev",
+    "read_seconds": 85,
+    "title": "Lyria 4 evolve la generazione musicale verso la co-produzione",
+    "image_url": "https://storage.googleapis.com/gweb-uniblog-publish-prod/images/lyria_blog_social-share_16-9.width-1300.png",
+    "svg_diagram": null,
+    "core_idea": "Google DeepMind ha rilasciato Lyria 4, un modello avanzato di intelligenza artificiale orientato alla generazione e alla manipolazione audio che sposta il baricentro dalla semplice creazione casuale alla co-produzione mirata. Il sistema offre una comprensione profonda della struttura armonica, timbrica e ritmica, consentendo di intervenire chirurgicamente su tracce separate anziché rigenerare interi brani da zero.\n\nGrazie a capacità di editing granulare e a una qualità sonora di livello professionale, il modello si configura come un vero assistente di studio, capace di dialogare con i flussi di lavoro dei produttori musicali per rifinire arrangiamenti, contrappunti e mixaggi con precisione millimetrica.",
+    "potentia_angle": "Offre ai creativi un controllo strutturale sull'audio generativo, trasformando l'IA da generatore di scatola nera a collaboratore musicale flessibile e orientato al dettaglio.",
+    "source_title": "Google DeepMind Blog",
+    "source_url": "https://deepmind.google/blog/lyria-4-evolving-music-generation-into-co-production/",
+    "is_wildcard": false,
+    "origin": "editorial"
+  },
+  {
     "id": "pot-20261217-04-aa2be514",
     "date": "2026-12-17",
     "category": "Making & 3D",
@@ -299,6 +389,36 @@
     "source_title": "Bambu Lab Blog",
     "source_url": "https://blog.bambulab.com/turning-cable-clutter-into-a-working-prototype-project-based-learning-with-3d-printing-at-tanglin-trust-school/",
     "is_wildcard": false
+  },
+  {
+    "id": "pot-20261217-04-26060a3b",
+    "date": "2026-12-17",
+    "category": "Tech & Android",
+    "read_seconds": 70,
+    "title": "La fisica invisibile e i campi magnetici nei pagamenti NFC",
+    "image_url": "https://i3.ytimg.com/vi/N_6k_jd5pnA/hqdefault.jpg",
+    "svg_diagram": null,
+    "core_idea": "I pagamenti contactless avvengono in una frazione di secondo nonostante le carte di credito siano prive di batterie o collegamenti elettrici visibili. Analizzando il funzionamento in profondità, si scopre che il terminale genera un campo magnetico a 13.56 MHz che induce una corrente elettrica nella minuscola antenna a spirale annegata nella plastica della carta, alimentando istantaneamente il chip integrato.\n\nLa comunicazione bidirezionale avviene poi modificando dinamicamente il carico elettrico del campo (load modulation) per trasmettere i pacchetti di dati crittografati. Questo capolavoro di ingegneria passiva garantisce la sicurezza delle transazioni sfruttando principi fisici elementari ma applicati con estrema precisione.",
+    "potentia_angle": "Espande la comprensione dei sistemi embedded passivi e della comunicazione near-field, mostrando come alimentare e far dialogare dispositivi senza alcuna fonte energetica locale.",
+    "source_title": "Branch Education",
+    "source_url": "https://www.youtube.com/watch?v=N_6k_jd5pnA",
+    "is_wildcard": false,
+    "origin": "bottom_up"
+  },
+  {
+    "id": "pot-20261217-03-efc46322",
+    "date": "2026-12-17",
+    "category": "Scienza & Sistemi",
+    "read_seconds": 80,
+    "title": "Frigorifero Einstein-Szilard ad alcool realizzato in stampa 3D",
+    "image_url": "https://i1.ytimg.com/vi/doZ5e4YVdEs/hqdefault.jpg",
+    "svg_diagram": null,
+    "core_idea": "Il celebre frigorifero ideato da Albert Einstein e Leo Szilard sfrutta un ciclo termodinamico senza parti in movimento, basato sull'assorbimento di fluidi e sull'interazione tra ammoniaca, acqua e butano. Reinterpretando il brevetto storico con le tecnologie odierne, questo progetto utilizza componenti realizzati tramite stampante 3D di precisione e un fluido refrigerante a base di alcool per replicare il ciclo ad assorbimento in scala di laboratorio.\n\nL'architettura priva di compressori elettrici dimostra come la termodinamica classica possa essere declinata in sistemi di raffreddamento totalmente silenziosi, offrendo spunti preziosi per la progettazione di dispositivi di gestione termica off-grid e a basso impatto energetico.",
+    "potentia_angle": "Svela il potenziale dei cicli termodinamici a zero parti mobili, stimolando soluzioni di raffreddamento a basso impatto ambientale e senza dipendenza dalla rete elettrica.",
+    "source_title": "Applied Science",
+    "source_url": "https://www.youtube.com/watch?v=doZ5e4YVdEs",
+    "is_wildcard": false,
+    "origin": "bottom_up"
   },
   {
     "id": "pot-20261217-03-b3db0d3f",
@@ -373,6 +493,21 @@
     "is_wildcard": false
   },
   {
+    "id": "pot-20261217-02-357be992",
+    "date": "2026-12-17",
+    "category": "Making & 3D",
+    "read_seconds": 75,
+    "title": "Verifica automatizzata via Python per circuiti logici hardware",
+    "image_url": "https://hackster.imgix.net/uploads/attachments/2039553/_gNSavS9h9e.blob?auto=compress%2Cformat&w=400&h=300&fit=min",
+    "svg_diagram": null,
+    "core_idea": "Collaudare una scheda logica artigianale confrontandola con la sua tabella di verità richiede solitamente un tedioso controllo manuale dei singoli pin e LED. Questo framework unisce un microcontroller Arduino a uno script Python per automatizzare il processo: Python invia ciclicamente tutte le combinazioni d'ingresso al circuito, Arduino le applica e legge le uscite, restituendo l'esito in tempo reale su una pagina web locale.\n\nIl sistema azzera il margine d'errore umano nei test di prototipi digitali complessi, segnalando istantaneamente eventuali discrepanze con un feedback visivo immediato (OK, misto o errore), accelerando drasticamente il ciclo di debug dell'hardware fatto in casa.",
+    "potentia_angle": "Riduce drasticamente il tempo di collaudo dei prototipi elettronici digitali, abilitando test sistematici ed esaustivi che scoraggiano l'errore umano nella prototipazione rapida.",
+    "source_title": "Hackster.io — Progetti",
+    "source_url": "https://www.hackster.io/red_chilly/2-bit-alu-verification-framework-7e47f1",
+    "is_wildcard": false,
+    "origin": "bottom_up"
+  },
+  {
     "id": "pot-20261217-02-1b39230c",
     "date": "2026-12-17",
     "category": "Making & 3D",
@@ -428,5 +563,20 @@
     "source_title": "Bambu Lab Blog",
     "source_url": "https://blog.bambulab.com/when-every-millimeter-counts-how-bambu-lab-printers-help-surgeons-in-zhengzhou-plan-their-operations/",
     "is_wildcard": false
+  },
+  {
+    "id": "pot-20261217-01-2a242d71",
+    "date": "2026-12-17",
+    "category": "AI & Dev",
+    "read_seconds": 65,
+    "title": "Simula il flusso dell'acqua sulle mappe altimetriche reali",
+    "image_url": "https://tactile.earth/cloudburst/manoa-rain.jpg",
+    "svg_diagram": null,
+    "core_idea": "Il progetto Cloudburst offre un modello interattivo basato su dati geografici reali, tra cui le rilevazioni batimetriche GEBCO e OpenStreetMap, per simulare la discesa dei flussi d'acqua in base alla morfologia del terreno. Versando virtualmente pioggia su qualsiasi territorio o città natale, il software calcola in tempo reale la gravità e i bacini imbriferi, mostrando come i volumi liquidi si incanalano nei bacini naturali e nei corsi d'esondazione.\n\nQuesto approccio unisce la visualizzazione cartografica avanzata alla fisica dei fluidi su scala macroscopica, consentendo di analizzare con immediatezza visiva la pendenza topografica e i punti critici di drenaggio urbano senza la necessità di complessi ambienti CAD o simulatori GIS commerciali.",
+    "potentia_angle": "Fornisce uno strumento di analisi visiva immediata per valutare la risposta idrologica del territorio, utile sia nella pianificazione ambientale amatoriale sia nella comprensione intuitiva della geografia fisica.",
+    "source_title": "Hacker News — Show HN",
+    "source_url": "https://tactile.earth/cloudburst/",
+    "is_wildcard": false,
+    "origin": "bottom_up"
   }
 ]
