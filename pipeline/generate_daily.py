@@ -191,6 +191,12 @@ class CandidateItem:
 # ---------------------------------------------------------------------------
 
 
+def gha_annotate(level: str, msg: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        safe = str(msg).replace("\n", " ")[:400]
+        print(f"::{level}::{safe}", flush=True)
+
+
 def normalize_origin(val: Optional[str]) -> str:
     raw = str(val or "").strip().lower()
     if raw in ("bottom_up", "bottom-up", "indie", "community"):
@@ -198,16 +204,22 @@ def normalize_origin(val: Optional[str]) -> str:
     return "editorial"
 
 
-def read_limited(resp: requests.Response, max_bytes: int) -> bytes:
+def read_limited(resp: requests.Response, max_bytes: int, max_seconds: float = 6.0) -> bytes:
     chunks: list[bytes] = []
     total = 0
-    for chunk in resp.iter_content(chunk_size=16384):
-        if not chunk:
-            continue
-        chunks.append(chunk)
-        total += len(chunk)
-        if total >= max_bytes:
-            break
+    started = datetime.now(timezone.utc).timestamp()
+    try:
+        for chunk in resp.iter_content(chunk_size=16384):
+            if not chunk:
+                continue
+            chunks.append(chunk)
+            total += len(chunk)
+            if total >= max_bytes:
+                break
+            if (datetime.now(timezone.utc).timestamp() - started) > max_seconds:
+                break
+    finally:
+        resp.close()
     return b"".join(chunks)
 
 
@@ -811,10 +823,19 @@ def collect_all_candidates(
 ) -> list[CandidateItem]:
     all_items: list[CandidateItem] = []
 
-    with ThreadPoolExecutor(max_workers=10) as pool:
+    pool = ThreadPoolExecutor(max_workers=12)
+    try:
         futures = [pool.submit(fetch_one_source, src, target_date) for src in sources]
-        for fut in as_completed(futures):
-            all_items.extend(fut.result())
+        try:
+            for fut in as_completed(futures, timeout=30):
+                try:
+                    all_items.extend(fut.result(timeout=1))
+                except Exception:
+                    pass
+        except TimeoutError:
+            logger.warning("Timeout raccolta feed (30s): procedo con %d candidati raccolti.", len(all_items))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     deduped: list[CandidateItem] = []
     local_urls: set[str] = set()
@@ -831,17 +852,35 @@ def collect_all_candidates(
         deduped.append(item)
 
     selected_pool = select_balanced_pool(deduped)
-    logger.info(
-        "Pool bilanciato pronto: %d candidati (%d bottom_up, %d editorial)",
-        len(selected_pool),
-        sum(1 for x in selected_pool if x.origin == "bottom_up"),
-        sum(1 for x in selected_pool if x.origin != "bottom_up"),
+    msg = (
+        f"Pool bilanciato pronto: {len(selected_pool)} candidati "
+        f"({sum(1 for x in selected_pool if x.origin == 'bottom_up')} bottom_up, "
+        f"{sum(1 for x in selected_pool if x.origin != 'bottom_up')} editorial)"
     )
+    logger.info(msg)
+    gha_annotate("notice", msg)
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        enriched = list(pool.map(enrich_candidate_from_page, selected_pool))
+    epool = ThreadPoolExecutor(max_workers=10)
+    enriched_map: dict[int, CandidateItem] = {i: item for i, item in enumerate(selected_pool)}
+    try:
+        fut_to_idx = {
+            epool.submit(enrich_candidate_from_page, item): i
+            for i, item in enumerate(selected_pool)
+        }
+        try:
+            for fut in as_completed(fut_to_idx, timeout=25):
+                idx = fut_to_idx[fut]
+                try:
+                    enriched_map[idx] = fut.result(timeout=1)
+                except Exception:
+                    pass
+        except TimeoutError:
+            logger.warning("Timeout enrichment HTML (25s): procedo con i risultati pronti.")
+    finally:
+        epool.shutdown(wait=False, cancel_futures=True)
 
-    return enriched
+    gha_annotate("notice", "Enrichment completato, avvio curazione Gemini.")
+    return [enriched_map[i] for i in range(len(selected_pool))]
 
 
 # ---------------------------------------------------------------------------
@@ -936,7 +975,7 @@ def curate_with_gemini(
             "GEMINI_API_KEY non impostata. Configura la chiave nei GitHub Secrets o nell'ambiente locale."
         )
 
-    client = genai.Client(api_key=api_key, http_options={"timeout": 120_000})
+    client = genai.Client(api_key=api_key, http_options={"timeout": 55_000})
 
     serialized_candidates = []
     for i, c in enumerate(candidates):
@@ -1006,15 +1045,14 @@ def curate_with_gemini(
                 best_partial = (cards[:TARGET_CARDS], model_name)
                 violations = check_selection_constraints(best_partial[0], candidates)
                 if not violations:
-                    logger.info("Curazione valida completata con %s (tentativo %d).", model_name, attempt)
+                    msg = f"Curazione valida completata con {model_name} (tentativo {attempt})."
+                    logger.info(msg)
+                    gha_annotate("notice", msg)
                     return best_partial
 
-                logger.warning(
-                    "Vincoli di diversità violati da %s (tentativo %d): %s",
-                    model_name,
-                    attempt,
-                    "; ".join(violations),
-                )
+                warn_msg = f"Vincoli violati da {model_name} (t{attempt}): {'; '.join(violations)}"
+                logger.warning(warn_msg)
+                gha_annotate("warning", warn_msg)
                 prompt_to_send = (
                     base_prompt
                     + "\n\nCORREZIONE OBBLIGATORIA rispetto al tentativo precedente: "
@@ -1022,7 +1060,9 @@ def curate_with_gemini(
                     + ". Riscrivi la selezione rispettando tutti i vincoli numerici."
                 )
             except Exception as exc:
-                logger.warning("Chiamata a %s (tentativo %d) fallita: %s", model_name, attempt, exc)
+                err_msg = f"Chiamata {model_name} (t{attempt}) fallita: {exc}"
+                logger.warning(err_msg)
+                gha_annotate("warning", err_msg)
                 last_error = exc
                 break
 
@@ -1030,6 +1070,7 @@ def curate_with_gemini(
         logger.warning("Uso miglior output parziale + riparazione deterministica Python.")
         return best_partial
 
+    gha_annotate("error", f"Tutti i modelli Gemini hanno fallito: {last_error}")
     raise RuntimeError(f"Tutti i modelli Gemini hanno fallito: {last_error}")
 
 
