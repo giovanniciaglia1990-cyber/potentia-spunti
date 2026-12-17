@@ -20,18 +20,18 @@ import random
 import re
 import sys
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, Optional
-from urllib.parse import urljoin, urlparse
+from typing import Any, Optional
+from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import feedparser
 import requests
 from bs4 import BeautifulSoup
 from google import genai
-from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Configurazione & Costanti
@@ -44,7 +44,10 @@ DAILY_PATH = DATA_DIR / "daily.json"
 ARCHIVE_PATH = DATA_DIR / "archive.json"
 
 ROME_TZ = ZoneInfo("Europe/Rome")
-REQUEST_TIMEOUT = 10
+FEED_TIMEOUT = 7
+HTML_TIMEOUT = 5
+MAX_FEED_BYTES = 450_000
+MAX_HTML_BYTES = 220_000
 USER_AGENT = (
     "PotentiaCurator/1.0 (+https://github.com/giovanniciaglia1990-cyber/potentia-spunti)"
 )
@@ -53,8 +56,16 @@ PRIMARY_MODEL = os.environ.get("POTENTIA_GEMINI_MODEL", "gemini-4-hydrogen")
 FALLBACK_MODEL = os.environ.get("POTENTIA_GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 
 TARGET_CARDS = 10
-TARGET_WILDCARDS = 2
-MAX_CANDIDATES_FOR_LLM = 38
+MAX_CANDIDATES_FOR_LLM = 36
+
+ALLOWED_CATEGORIES = [
+    "AI & Dev",
+    "Tech & Android",
+    "Making & 3D",
+    "Scienza & Sistemi",
+    "Filosofia & Psicologia",
+    "Jolly Serendipità",
+]
 
 BLOCKED_SHORT_PATTERNS = (
     "/shorts/",
@@ -85,55 +96,67 @@ logger = logging.getLogger("potentia.pipeline")
 
 
 # ---------------------------------------------------------------------------
-# Modelli Pydantic per Structured Output Gemini
+# JSON Schema piatto per Structured Output Gemini
 # ---------------------------------------------------------------------------
 
-CategoryType = Literal[
-    "AI & Dev",
-    "Tech & Android",
-    "Making & 3D",
-    "Scienza & Sistemi",
-    "Filosofia & Psicologia",
-    "Jolly Serendipità",
-]
-
-
-class PotentiaCardOutput(BaseModel):
-    candidate_index: int = Field(
-        description="Indice numerico (0-based) del candidato scelto dalla lista fornita."
-    )
-    category: CategoryType = Field(
-        description="Categoria esatta della carta scelta tra quelle consentite."
-    )
-    read_seconds: int = Field(
-        ge=20,
-        le=45,
-        description="Stima onesta del tempo di lettura tra 20 e 45 secondi.",
-    )
-    title: str = Field(
-        description="Titolo in italiano chiaro ed evocativo, massimo 9 parole, nessun punto esclamativo."
-    )
-    core_idea: str = Field(
-        description="Sintesi densa e cristallina in italiano (3-5 righe). Spiega il meccanismo, la scoperta o il fatto concreto traducendo con precisione anche da fonti inglesi."
-    )
-    potentia_angle: str = Field(
-        description="1-2 righe in italiano che spiegano perché questo spunto aumenta concretamente la potenza d'azione, comprensione o creatività del lettore."
-    )
-    svg_diagram: Optional[str] = Field(
-        default=None,
-        description="Se il candidato non ha un'immagine reale valida (image_url vuota), genera qui un diagramma SVG minimale valido (<svg viewBox='0 0 420 220' ...>...</svg>) con max 4 blocchi/nodi e testo italiano breve; altrimenti null.",
-    )
-    is_wildcard: bool = Field(
-        description="true se è uno dei 2 spunti Jolly/Serendipità fuori schema, false per gli 8 spunti in target."
-    )
-
-
-class DailyDoseResponse(BaseModel):
-    cards: list[PotentiaCardOutput] = Field(
-        min_length=TARGET_CARDS,
-        max_length=TARGET_CARDS,
-        description=f"Esattamente {TARGET_CARDS} carte selezionate (8 in target + 2 Jolly).",
-    )
+DAILY_DOSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "cards": {
+            "type": "array",
+            "description": f"Esattamente {TARGET_CARDS} carte selezionate (8 in target + 2 Jolly).",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "candidate_index": {
+                        "type": "integer",
+                        "description": "Indice numerico (0-based) del candidato scelto dalla lista.",
+                    },
+                    "category": {
+                        "type": "string",
+                        "enum": ALLOWED_CATEGORIES,
+                        "description": "Categoria esatta della carta.",
+                    },
+                    "read_seconds": {
+                        "type": "integer",
+                        "description": "Stima onesta del tempo di lettura tra 20 e 45 secondi.",
+                    },
+                    "title": {
+                        "type": "string",
+                        "description": "Titolo in italiano chiaro ed evocativo, max 9 parole, senza punti esclamativi.",
+                    },
+                    "core_idea": {
+                        "type": "string",
+                        "description": "Sintesi densa in italiano (3-5 righe) che spiega meccanismo, scoperta o fatto concreto.",
+                    },
+                    "potentia_angle": {
+                        "type": "string",
+                        "description": "1-2 righe in italiano su quale nuova capacità di comprendere, creare o agire apre.",
+                    },
+                    "svg_diagram": {
+                        "type": "string",
+                        "description": "Se has_image è false, diagramma SVG minimale valido (<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 220'>...</svg>); altrimenti stringa vuota.",
+                    },
+                    "is_wildcard": {
+                        "type": "boolean",
+                        "description": "true per i 2 spunti Jolly/Serendipità, false per gli 8 spunti in target.",
+                    },
+                },
+                "required": [
+                    "candidate_index",
+                    "category",
+                    "read_seconds",
+                    "title",
+                    "core_idea",
+                    "potentia_angle",
+                    "svg_diagram",
+                    "is_wildcard",
+                ],
+            },
+        }
+    },
+    "required": ["cards"],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -157,11 +180,24 @@ class CandidateItem:
 
 
 # ---------------------------------------------------------------------------
-# Utility & Filtri
+# Utility & HTTP Sicuro con Limite Byte
 # ---------------------------------------------------------------------------
 
 
-def clean_html_text(raw: str, max_len: int = 1200) -> str:
+def read_limited(resp: requests.Response, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in resp.iter_content(chunk_size=16384):
+        if not chunk:
+            continue
+        chunks.append(chunk)
+        total += len(chunk)
+        if total >= max_bytes:
+            break
+    return b"".join(chunks)
+
+
+def clean_html_text(raw: str, max_len: int = 1100) -> str:
     if not raw:
         return ""
     soup = BeautifulSoup(raw, "html.parser")
@@ -195,35 +231,31 @@ def is_blocked_short_url(url: str, title: str = "", summary: str = "") -> bool:
     return False
 
 
-def verify_youtube_not_short(session: requests.Session, video_id: str) -> bool:
+def verify_youtube_not_short(video_id: str) -> bool:
     """
-    Verifica rigorosa anti-Short:
-    Su YouTube, /shorts/<id> risponde 200 (o non redirige a /watch) se il video è uno Short,
+    Su YouTube, /shorts/<id> risponde 200 se il video è uno Short,
     mentre per video long-form standard redirige (303) verso /watch?v=<id>.
     """
     if not video_id:
         return False
     check_url = f"https://www.youtube.com/shorts/{video_id}"
     try:
-        resp = session.head(
+        resp = requests.head(
             check_url,
             allow_redirects=False,
-            timeout=5,
+            timeout=4,
             headers={"User-Agent": USER_AGENT},
         )
-        # Se 3xx verso /watch?v=, è un video normale long-form
         if resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location", "")
             if "/watch" in location:
                 return True
             if "/shorts/" in location:
                 return False
-        # Se 200 su /shorts/<id>, è uno Short -> scartare tassativamente
         if resp.status_code == 200:
             return False
-    except Exception as exc:
-        logger.debug("Controllo YouTube Short non riuscito per %s: %s", video_id, exc)
-    # In assenza di risposta contraria esplicita (es. 429), accetta solo se URL è /watch?v=
+    except Exception:
+        pass
     return True
 
 
@@ -239,14 +271,12 @@ def normalize_youtube_watch_url(entry: Any, raw_link: str) -> tuple[str, Optiona
 
 
 def extract_image_from_feed_entry(entry: Any) -> Optional[str]:
-    # 1. media:thumbnail
     thumbs = getattr(entry, "media_thumbnail", None) or []
     for t in thumbs:
         u = t.get("url")
         if is_valid_image_url(u):
             return u
 
-    # 2. media:content
     media = getattr(entry, "media_content", None) or []
     for m in media:
         u = m.get("url")
@@ -255,15 +285,16 @@ def extract_image_from_feed_entry(entry: Any) -> Optional[str]:
         if is_valid_image_url(u) and (medium == "image" or mtype.startswith("image/") or not mtype):
             return u
 
-    # 3. enclosures
     enclosures = getattr(entry, "enclosures", None) or []
     for enc in enclosures:
         u = enc.get("href") or enc.get("url")
         etype = (enc.get("type") or "").lower()
-        if is_valid_image_url(u) and (etype.startswith("image/") or any(u.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp"))):
+        if is_valid_image_url(u) and (
+            etype.startswith("image/")
+            or any(u.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp"))
+        ):
             return u
 
-    # 4. <img> dentro summary/content
     html_blobs = []
     if getattr(entry, "content", None):
         for c in entry.content:
@@ -279,64 +310,59 @@ def extract_image_from_feed_entry(entry: Any) -> Optional[str]:
     return None
 
 
-def fetch_og_image_and_snippet(
-    session: requests.Session, url: str
-) -> tuple[Optional[str], str]:
-    """Scarica la pagina per estrarre og:image/twitter:image e un estratto pulito se utile."""
+def enrich_candidate_from_page(item: CandidateItem) -> CandidateItem:
+    if item.source_type != "rss":
+        return item
+    if item.image_url and len(item.summary) >= 160:
+        return item
     try:
-        resp = session.get(
-            url,
-            timeout=REQUEST_TIMEOUT,
+        resp = requests.get(
+            item.url,
+            timeout=HTML_TIMEOUT,
+            stream=True,
             headers={
                 "User-Agent": USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml",
             },
         )
         if resp.status_code != 200:
-            return None, ""
+            return item
         content_type = resp.headers.get("Content-Type", "").lower()
         if "html" not in content_type and "xml" not in content_type:
-            return None, ""
+            return item
 
-        soup = BeautifulSoup(resp.text[:250_000], "html.parser")
-        image_url: Optional[str] = None
-        for attr, key in (
-            ("property", "og:image"),
-            ("property", "og:image:secure_url"),
-            ("name", "twitter:image"),
-            ("name", "twitter:image:src"),
-        ):
-            tag = soup.find("meta", attrs={attr: key})
-            if tag and tag.get("content"):
-                cand = urljoin(url, tag["content"].strip())
-                if is_valid_image_url(cand):
-                    image_url = cand
+        raw_bytes = read_limited(resp, MAX_HTML_BYTES)
+        html = raw_bytes.decode(resp.encoding or "utf-8", errors="ignore")
+        soup = BeautifulSoup(html, "html.parser")
+
+        if not item.image_url:
+            for attr, key in (
+                ("property", "og:image"),
+                ("property", "og:image:secure_url"),
+                ("name", "twitter:image"),
+                ("name", "twitter:image:src"),
+            ):
+                tag = soup.find("meta", attrs={attr: key})
+                if tag and tag.get("content"):
+                    cand = urljoin(item.url, tag["content"].strip())
+                    if is_valid_image_url(cand):
+                        item.image_url = cand
+                        break
+
+        if len(item.summary) < 160:
+            paragraphs = []
+            for p in soup.find_all("p"):
+                txt = re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
+                if len(txt) >= 60:
+                    paragraphs.append(txt)
+                if sum(len(x) for x in paragraphs) >= 900:
                     break
-
-        desc = ""
-        for attr, key in (
-            ("property", "og:description"),
-            ("name", "description"),
-        ):
-            tag = soup.find("meta", attrs={attr: key})
-            if tag and tag.get("content"):
-                desc = tag["content"].strip()
-                break
-
-        # Aggiungi i primi paragrafi dell'articolo se presenti per dare contesto ricco a Gemini
-        paragraphs = []
-        for p in soup.find_all("p"):
-            txt = re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
-            if len(txt) >= 60:
-                paragraphs.append(txt)
-            if sum(len(x) for x in paragraphs) >= 900:
-                break
-        extra = " ".join(paragraphs)
-        merged = extra if len(extra) > len(desc) else desc
-        return image_url, merged[:1100]
-    except Exception as exc:
-        logger.debug("Impossibile estrarre og:image da %s: %s", url, exc)
-        return None, ""
+            extra = " ".join(paragraphs)
+            if len(extra) > len(item.summary):
+                item.summary = extra[:1050]
+    except Exception:
+        pass
+    return item
 
 
 # ---------------------------------------------------------------------------
@@ -350,12 +376,8 @@ def load_seed_config() -> dict[str, Any]:
 
 
 def load_sources_and_feedback(
-    session: requests.Session, seed_cfg: dict[str, Any]
+    seed_cfg: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], dict[str, float], str]:
-    """
-    Carica le fonti attive (da Apps Script o CSV Sheet se configurati, altrimenti seed)
-    e calcola i moltiplicatori per categoria dai feedback recenti.
-    """
     sources = list(seed_cfg.get("sources", []))
     category_boosts: dict[str, float] = defaultdict(lambda: 1.0)
     feedback_summary_lines: list[str] = []
@@ -364,13 +386,12 @@ def load_sources_and_feedback(
     pin = os.environ.get("POTENTIA_PIN", "").strip()
     csv_url = os.environ.get("POTENTIA_SOURCES_CSV_URL", "").strip()
 
-    # 1. Tentativo via Google Apps Script (Fonti + Feedback)
     if apps_script_url and pin:
         try:
-            resp = session.get(
+            resp = requests.get(
                 apps_script_url,
                 params={"pin": pin, "action": "pipeline_sync"},
-                timeout=REQUEST_TIMEOUT,
+                timeout=FEED_TIMEOUT,
             )
             if resp.status_code == 200:
                 payload = resp.json()
@@ -378,10 +399,7 @@ def load_sources_and_feedback(
                     remote_sources = payload.get("sources") or []
                     if remote_sources:
                         sources = remote_sources
-                        logger.info(
-                            "Caricate %d fonti sincronizzate da Google Sheets via Apps Script.",
-                            len(sources),
-                        )
+                        logger.info("Caricate %d fonti da Apps Script.", len(sources))
                     fb_rows = payload.get("recent_feedback") or []
                     up_cats: dict[str, int] = defaultdict(int)
                     down_cats: dict[str, int] = defaultdict(int)
@@ -408,26 +426,24 @@ def load_sources_and_feedback(
 
                     if up_cats:
                         feedback_summary_lines.append(
-                            "Aree apprezzate recentemente: "
+                            "Aree apprezzate: "
                             + ", ".join(f"{k} (+{v})" for k, v in up_cats.items())
                         )
                     if down_cats:
                         feedback_summary_lines.append(
-                            "Aree segnate 'Fuori tema' di recente (ridurre priorità): "
+                            "Aree segnate 'Fuori tema' (ridurre priorità): "
                             + ", ".join(f"{k} (-{v})" for k, v in down_cats.items())
                         )
                     if saved_titles:
                         feedback_summary_lines.append(
-                            "Esempi recenti salvati dall'utente: "
-                            + " | ".join(saved_titles[-5:])
+                            "Esempi recenti salvati: " + " | ".join(saved_titles[-5:])
                         )
         except Exception as exc:
-            logger.warning("Sincronizzazione Apps Script fallita, uso fallback seed: %s", exc)
+            logger.warning("Sincronizzazione Apps Script fallita, uso seed: %s", exc)
 
-    # 2. Alternativa: CSV esportato pubblico del tab Fonti
     elif csv_url:
         try:
-            resp = session.get(csv_url, timeout=REQUEST_TIMEOUT)
+            resp = requests.get(csv_url, timeout=FEED_TIMEOUT)
             if resp.status_code == 200 and resp.text.strip():
                 reader = csv.DictReader(io.StringIO(resp.text))
                 parsed = []
@@ -450,9 +466,9 @@ def load_sources_and_feedback(
                     )
                 if parsed:
                     sources = parsed
-                    logger.info("Caricate %d fonti da CSV pubblico Google Sheets.", len(sources))
+                    logger.info("Caricate %d fonti da CSV Sheet.", len(sources))
         except Exception as exc:
-            logger.warning("Lettura CSV fonti fallita, uso fallback seed: %s", exc)
+            logger.warning("Lettura CSV fallita, uso seed: %s", exc)
 
     active_sources = [s for s in sources if s.get("active", True)]
     feedback_text = (
@@ -481,28 +497,32 @@ def load_recent_archive_urls(days: int = 30) -> tuple[set[str], set[str], list[d
         if card.get("date", "") >= cutoff:
             if card.get("source_url"):
                 seen_urls.add(card["source_url"].strip())
-            if card.get("source_title") and card.get("title"):
+            if card.get("title"):
                 seen_titles.add(card["title"].strip().lower())
     return seen_urls, seen_titles, archive
 
 
 # ---------------------------------------------------------------------------
-# Raccolta Candidati da Feed RSS, YouTube & Wikipedia
+# Raccolta Candidati Parallela
 # ---------------------------------------------------------------------------
 
 
-def collect_rss_source(
-    session: requests.Session, source: dict[str, Any], max_items: int = 5
-) -> list[CandidateItem]:
+def collect_rss_source(source: dict[str, Any], max_items: int = 4) -> list[CandidateItem]:
     url = source["url"]
-    resp = session.get(url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    resp = requests.get(
+        url,
+        timeout=FEED_TIMEOUT,
+        stream=True,
+        headers={"User-Agent": USER_AGENT},
+    )
     resp.raise_for_status()
-    feed = feedparser.parse(resp.content)
+    raw_feed = read_limited(resp, MAX_FEED_BYTES)
+    feed = feedparser.parse(raw_feed)
     items: list[CandidateItem] = []
 
     is_youtube = source.get("type") == "youtube_rss" or "youtube.com/feeds/videos.xml" in url
 
-    for entry in feed.entries[:12]:
+    for entry in feed.entries[:10]:
         if len(items) >= max_items:
             break
         raw_link = (getattr(entry, "link", "") or "").strip()
@@ -515,10 +535,9 @@ def collect_rss_source(
             raw_summary = entry.content[0].get("value", "")
         if not raw_summary:
             raw_summary = getattr(entry, "summary", "") or getattr(entry, "description", "") or ""
-        summary = clean_html_text(raw_summary, max_len=950)
+        summary = clean_html_text(raw_summary, max_len=900)
 
         if is_blocked_short_url(raw_link, title, summary):
-            logger.info("Scartato contenuto short-form (regola anti-Short): %s", raw_link)
             continue
 
         final_url = raw_link
@@ -526,15 +545,14 @@ def collect_rss_source(
 
         if is_youtube:
             final_url, video_id = normalize_youtube_watch_url(entry, raw_link)
-            if video_id and not verify_youtube_not_short(session, video_id):
-                logger.info("Scartato YouTube Short verificato via redirect: %s", final_url)
+            if video_id and not verify_youtube_not_short(video_id):
+                logger.info("Scartato YouTube Short: %s", final_url)
                 continue
             if video_id and not image_url:
                 image_url = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
-            # I feed YouTube hanno solo media:description in media_group talvolta
             if not summary:
                 summary = clean_html_text(
-                    getattr(entry, "media_description", "") or title, max_len=850
+                    getattr(entry, "media_description", "") or title, max_len=800
                 )
 
         published = (
@@ -561,18 +579,17 @@ def collect_rss_source(
 
 
 def collect_wikipedia_featured(
-    session: requests.Session, source: dict[str, Any], target_date: datetime
+    source: dict[str, Any], target_date: datetime
 ) -> list[CandidateItem]:
     base_url = source["url"].rstrip("/")
     items: list[CandidateItem] = []
-    # Prova oggi, poi ieri in UTC per sicurezza fuso orario
     for delta in (0, 1):
-        d = (target_date.astimezone(timezone.utc) - timedelta(days=delta))
+        d = target_date.astimezone(timezone.utc) - timedelta(days=delta)
         endpoint = f"{base_url}/{d:%Y}/{d:%m}/{d:%d}"
         try:
-            resp = session.get(
+            resp = requests.get(
                 endpoint,
-                timeout=REQUEST_TIMEOUT,
+                timeout=FEED_TIMEOUT,
                 headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
             )
             if resp.status_code != 200:
@@ -582,7 +599,6 @@ def collect_wikipedia_featured(
             if isinstance(data.get("tfa"), dict):
                 candidates_wiki.append(("Today's Featured Article", data["tfa"]))
             for mr in (data.get("mostread", {}) or {}).get("articles", [])[:4]:
-                # Salta pagine generiche o liste di morti/eventi ripetitivi
                 ttl = mr.get("normalizedtitle", "")
                 if any(
                     skip in ttl.lower()
@@ -612,7 +628,7 @@ def collect_wikipedia_featured(
                         title=title,
                         url=page_url,
                         published=d.strftime("%Y-%m-%d"),
-                        summary=extract[:950],
+                        summary=extract[:900],
                         image_url=thumb if is_valid_image_url(thumb) else None,
                     )
                 )
@@ -623,8 +639,21 @@ def collect_wikipedia_featured(
     return items[:4]
 
 
+def fetch_one_source(src: dict[str, Any], target_date: datetime) -> list[CandidateItem]:
+    try:
+        stype = src.get("type", "rss")
+        if stype == "wikipedia_featured":
+            batch = collect_wikipedia_featured(src, target_date)
+        else:
+            batch = collect_rss_source(src, max_items=4)
+        logger.info("Fonte %-26s -> %d candidati", src["name"][:26], len(batch))
+        return batch
+    except Exception as exc:
+        logger.warning("Fonte fallita (%s): %s", src.get("name"), exc)
+        return []
+
+
 def collect_all_candidates(
-    session: requests.Session,
     sources: list[dict[str, Any]],
     category_boosts: dict[str, float],
     seen_urls: set[str],
@@ -633,23 +662,14 @@ def collect_all_candidates(
 ) -> list[CandidateItem]:
     all_items: list[CandidateItem] = []
 
-    for src in sources:
-        try:
-            stype = src.get("type", "rss")
-            if stype == "wikipedia_featured":
-                batch = collect_wikipedia_featured(session, src, target_date)
-            else:
-                batch = collect_rss_source(session, src, max_items=4)
-            logger.info("Fonte %-26s -> %d candidati", src["name"][:26], len(batch))
-            all_items.extend(batch)
-        except Exception as exc:
-            logger.warning("Fonte fallita (%s - %s): %s", src.get("name"), src.get("url"), exc)
-            continue
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(fetch_one_source, src, target_date) for src in sources]
+        for fut in as_completed(futures):
+            all_items.extend(fut.result())
 
-    # Deduplica URL e titoli recenti
     deduped: list[CandidateItem] = []
     local_urls: set[str] = set()
-    for idx, item in enumerate(all_items):
+    for item in all_items:
         u = item.url.strip()
         t_norm = item.title.strip().lower()
         if u in seen_urls or u in local_urls or t_norm in seen_titles:
@@ -658,34 +678,25 @@ def collect_all_candidates(
             continue
         local_urls.add(u)
         boost = category_boosts.get(item.category, 1.0)
-        # Piccolo decadimento posizionale dentro lo stesso feed + jitter leggero
         item.score = item.weight * boost + random.uniform(0.0, 0.15)
         deduped.append(item)
 
-    # Bilanciamento per categoria così Gemini riceve un pool ricco e vario
     by_cat: dict[str, list[CandidateItem]] = defaultdict(list)
     for item in deduped:
         by_cat[item.category].append(item)
 
     balanced: list[CandidateItem] = []
-    for cat, cat_items in by_cat.items():
+    for cat_items in by_cat.values():
         cat_items.sort(key=lambda x: x.score, reverse=True)
-        # Massimo ~7 candidati per singola categoria (almeno 5-6 Jolly inclusi)
-        balanced.extend(cat_items[:7])
+        balanced.extend(cat_items[:6])
 
     balanced.sort(key=lambda x: x.score, reverse=True)
     selected_pool = balanced[:MAX_CANDIDATES_FOR_LLM]
 
-    # Enrich immagini & snippet per i candidati selezionati che non hanno ancora image_url
-    for item in selected_pool:
-        if item.source_type in ("rss",) and (not item.image_url or len(item.summary) < 160):
-            og_img, extra_txt = fetch_og_image_and_snippet(session, item.url)
-            if not item.image_url and og_img:
-                item.image_url = og_img
-            if len(extra_txt) > len(item.summary):
-                item.summary = extra_txt
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        enriched = list(pool.map(enrich_candidate_from_page, selected_pool))
 
-    return selected_pool
+    return enriched
 
 
 # ---------------------------------------------------------------------------
@@ -706,10 +717,10 @@ REGOLE DI SELEZIONE (SU CANDIDATI DEL GIORNO):
 
 REGOLE DI SCRITTURA PER OGNI CARTA (LINGUA: ITALIANO):
 - `title`: max 9 parole, chiaro, evocativo, zero punti esclamativi urlati.
-- `core_idea`: 3-5 righe dense e cristalline in italiano. Spiega il meccanismo, la scoperta o il fatto concreto traducendo con precisione anche da fonti inglesi. Non essere vago: inserisci dettagli tecnici, numerici o concettuali reali presenti nella fonte.
+- `core_idea`: 3-5 righe dense e cristalline in italiano. Spiega il meccanismo, la scoperta o il fatto concreto traducendo con precisione anche da fonti inglesi. Inserisci dettagli tecnici, numerici o concettuali reali presenti nella fonte.
 - `potentia_angle`: 1-2 righe che rispondono a "Quale nuova capacità o possibilità apre questo spunto?": spiega perché questa informazione amplia la potenza d'azione, di pensiero o creativa del lettore.
 - `read_seconds`: stima onesta tra 20 e 45 secondi.
-- `svg_diagram`: se `has_image` del candidato è `false`, genera un diagramma SVG minimale valido (`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220">...</svg>`) con sfondo trasparente o `#F6F3EC`, max 4 blocchi/nodi e frecce pulite, colori caldi sobrii (`#1F3A5F`, `#C86D51`, `#2C3531`, `#E7E0D3`), e testo italiano brevissimo e leggibile. Se `has_image` è `true`, imposta `svg_diagram` a `null`.
+- `svg_diagram`: se `has_image` del candidato è `false`, genera un diagramma SVG minimale valido (`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220">...</svg>`) con sfondo `#F6F3EC`, max 4 blocchi/nodi e frecce pulite, colori caldi sobrii (`#1F3A5F`, `#C86D51`, `#2C3531`, `#E7E0D3`), e testo italiano brevissimo e leggibile. Se `has_image` è `true`, imposta `svg_diagram` a stringa vuota `""`.
 - Rispondi esclusivamente in formato JSON valido conforme allo schema richiesto."""
 
 
@@ -717,14 +728,14 @@ def curate_with_gemini(
     candidates: list[CandidateItem],
     feedback_text: str,
     target_date_str: str,
-) -> tuple[DailyDoseResponse, str]:
+) -> tuple[list[dict[str, Any]], str]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
             "GEMINI_API_KEY non impostata. Configura la chiave nei GitHub Secrets o nell'ambiente locale."
         )
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"timeout": 60_000})
 
     serialized_candidates = []
     for i, c in enumerate(candidates):
@@ -765,15 +776,20 @@ def curate_with_gemini(
                 response_format={
                     "type": "text",
                     "mime_type": "application/json",
-                    "schema": DailyDoseResponse.model_json_schema(),
+                    "schema": DAILY_DOSE_SCHEMA,
                 },
             )
             raw_json = interaction.output_text
             if not raw_json:
                 raise ValueError(f"Risposta vuota da {model_name}")
-            parsed = DailyDoseResponse.model_validate_json(raw_json)
+            parsed = json.loads(raw_json)
+            cards = parsed.get("cards") if isinstance(parsed, dict) else None
+            if not isinstance(cards, list) or len(cards) < TARGET_CARDS:
+                raise ValueError(
+                    f"Numero carte insufficiente da {model_name}: {len(cards) if isinstance(cards, list) else 'non-list'}"
+                )
             logger.info("Curazione completata con successo usando %s.", model_name)
-            return parsed, model_name
+            return cards[:TARGET_CARDS], model_name
         except Exception as exc:
             logger.warning("Chiamata a %s fallita: %s", model_name, exc)
             last_error = exc
@@ -810,24 +826,22 @@ def make_fallback_svg(title: str, category: str) -> str:
 def sanitize_svg(svg: Optional[str], title: str, category: str) -> str:
     if not svg or "<svg" not in svg.lower():
         return make_fallback_svg(title, category)
-    # Rimuove eventuali script o event handler inline per sicurezza XSS
     cleaned = re.sub(r"<script[\s\S]*?</script>", "", svg, flags=re.IGNORECASE)
     cleaned = re.sub(r"\son\w+\s*=\s*(['\"]).*?\1", "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
 
 def build_final_cards(
-    dose: DailyDoseResponse,
+    raw_cards: list[dict[str, Any]],
     candidates: list[CandidateItem],
     date_str: str,
 ) -> list[dict[str, Any]]:
     final_cards: list[dict[str, Any]] = []
     used_indices: set[int] = set()
 
-    for idx, item in enumerate(dose.cards):
-        c_idx = item.candidate_index
+    for idx, item in enumerate(raw_cards):
+        c_idx = int(item.get("candidate_index", -1))
         if c_idx < 0 or c_idx >= len(candidates) or c_idx in used_indices:
-            # Trova il primo candidato non ancora usato come fallback sicuro
             c_idx = next(
                 (j for j in range(len(candidates)) if j not in used_indices),
                 0,
@@ -835,30 +849,41 @@ def build_final_cards(
         used_indices.add(c_idx)
         src = candidates[c_idx]
 
-        # Sicurezza assoluta anti-Shorts
-        if is_blocked_short_url(src.url, item.title, item.core_idea):
+        title = str(item.get("title") or src.title).strip()
+        core_idea = str(item.get("core_idea") or src.summary).strip()
+        potentia_angle = str(item.get("potentia_angle") or "").strip()
+        category = str(item.get("category") or src.category).strip()
+        if category not in ALLOWED_CATEGORIES:
+            category = src.category if src.category in ALLOWED_CATEGORIES else "Jolly Serendipità"
+        read_seconds = max(20, min(45, int(item.get("read_seconds") or 30)))
+
+        if is_blocked_short_url(src.url, title, core_idea):
             raise RuntimeError(f"Violazione regola anti-Short rilevata su {src.url}")
 
         short_hash = hashlib.sha1(f"{date_str}:{src.url}".encode("utf-8")).hexdigest()[:8]
         card_id = f"pot-{date_str.replace('-', '')}-{idx + 1:02d}-{short_hash}"
 
         image_url = src.image_url if is_valid_image_url(src.image_url) else None
-        svg_diagram = None if image_url else sanitize_svg(item.svg_diagram, item.title, item.category)
+        svg_diagram = (
+            None
+            if image_url
+            else sanitize_svg(item.get("svg_diagram"), title, category)
+        )
 
         final_cards.append(
             {
                 "id": card_id,
                 "date": date_str,
-                "category": item.category,
-                "read_seconds": item.read_seconds,
-                "title": item.title.strip(),
+                "category": category,
+                "read_seconds": read_seconds,
+                "title": title,
                 "image_url": image_url,
                 "svg_diagram": svg_diagram,
-                "core_idea": item.core_idea.strip(),
-                "potentia_angle": item.potentia_angle.strip(),
+                "core_idea": core_idea,
+                "potentia_angle": potentia_angle,
                 "source_title": src.source_name.strip(),
                 "source_url": src.url.strip(),
-                "is_wildcard": bool(item.is_wildcard),
+                "is_wildcard": bool(item.get("is_wildcard", False)),
             }
         )
     return final_cards
@@ -882,7 +907,6 @@ def save_outputs(
     with DAILY_PATH.open("w", encoding="utf-8") as f:
         json.dump(daily_payload, f, ensure_ascii=False, indent=2)
 
-    # Aggiorna archive.json senza duplicati per ID o (date, source_url)
     cutoff = (datetime.now(ROME_TZ) - timedelta(days=90)).strftime("%Y-%m-%d")
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for c in existing_archive:
@@ -899,23 +923,26 @@ def save_outputs(
     with ARCHIVE_PATH.open("w", encoding="utf-8") as f:
         json.dump(merged_archive, f, ensure_ascii=False, indent=2)
 
-    logger.info("Salvati %d spunti in %s e aggiornato %s (%d voci).", len(cards), DAILY_PATH, ARCHIVE_PATH, len(merged_archive))
+    logger.info(
+        "Salvati %d spunti in %s e aggiornato %s (%d voci).",
+        len(cards),
+        DAILY_PATH,
+        ARCHIVE_PATH,
+        len(merged_archive),
+    )
 
 
 def main() -> int:
     now_rome = datetime.now(ROME_TZ)
     date_str = now_rome.strftime("%Y-%m-%d")
-    logger.info("Avvio generazione dose Potentia per %s (%s)", date_str, now_rome.isoformat())
+    logger.info("Avvio generazione dose Potentia per %s", date_str)
 
     seed_cfg = load_seed_config()
-    session = requests.Session()
-
-    sources, category_boosts, feedback_text = load_sources_and_feedback(session, seed_cfg)
+    sources, category_boosts, feedback_text = load_sources_and_feedback(seed_cfg)
     logger.info("Fonti attive pronte: %d", len(sources))
 
     seen_urls, seen_titles, existing_archive = load_recent_archive_urls(days=30)
     candidates = collect_all_candidates(
-        session=session,
         sources=sources,
         category_boosts=category_boosts,
         seen_urls=seen_urls,
@@ -926,11 +953,11 @@ def main() -> int:
 
     if len(candidates) < TARGET_CARDS:
         raise RuntimeError(
-            f"Candidati insufficienti ({len(candidates)} < {TARGET_CARDS}). Controlla la connettività o le fonti."
+            f"Candidati insufficienti ({len(candidates)} < {TARGET_CARDS})."
         )
 
-    dose, model_used = curate_with_gemini(candidates, feedback_text, date_str)
-    cards = build_final_cards(dose, candidates, date_str)
+    raw_cards, model_used = curate_with_gemini(candidates, feedback_text, date_str)
+    cards = build_final_cards(raw_cards, candidates, date_str)
     save_outputs(cards, date_str, model_used, existing_archive)
     return 0
 
