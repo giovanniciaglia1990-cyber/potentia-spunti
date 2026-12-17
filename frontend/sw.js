@@ -1,4 +1,4 @@
-const CACHE_NAME = 'potentia-shell-v1';
+const CACHE_NAME = 'potentia-shell-v2';
 const DATA_CACHE = 'potentia-data-v1';
 
 const SHELL_ASSETS = [
